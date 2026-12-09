@@ -1,0 +1,20 @@
+{
+  "spacy": {
+    "library": "spacy",
+    "model": "en_core_web_lg",
+    "version": "3.8.0"
+  },
+  "medical": {
+    "library": "transformers",
+    "model": "blaze999/Medical-NER",
+    "revision": "a9d5061193e969de80b24225f926cb224caac1ce",
+    "window": {"size": 400, "overlap": 40}
+  },
+  "gliner": {
+    "library": "gliner",
+    "model": "urchade/gliner_multi_pii-v1",
+    "revision": "1fcf13e85f4eef5394e1fcd406cf2ca9ea82351d",
+    "window": {"size": 250, "overlap": 50},
+    "maxLabels": 200
+  }
+}

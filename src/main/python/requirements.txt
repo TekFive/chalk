@@ -1,0 +1,5 @@
+spacy==3.8.16
+gliner==0.2.28
+
+# gliner brings torch, transformers, and huggingface-hub. To choose a CPU or CUDA build of torch, install torch
+# first from the index for that build.

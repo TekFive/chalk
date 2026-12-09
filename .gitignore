@@ -1,0 +1,20 @@
+*.class
+*.log
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+
+build
+.gradle/
+.kotlin/
+
+.idea/
+*.iml
+.vscode/
+
+# The model worker's Python environment and caches.
+.venv/
+__pycache__/
+
+# Local settings, which may hold a test database's password.
+.env
+.env.*
