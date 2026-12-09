@@ -64,7 +64,7 @@ repositories {
 Then add CHALK:
 
 ```kotlin
-implementation("com.github.TekFive:chalk:v0.1.0")
+implementation("com.github.TekFive:chalk:v0.1.1")
 ```
 
 CHALK is built on [KEEP](https://github.com/TekFive/keep) and brings it, with Exposed, HikariCP, Tink, ACK, and
