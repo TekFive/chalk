@@ -36,8 +36,11 @@ internal object DateText {
 
     /**
      * Moves the date that [text] is by [days] and writes it in the form it had. Null when [text] is not a date in
-     * a form this reads. A date written as numbers with the day and month in doubt, such as 03/04/2027, is read
-     * month first unless [isDayFirst].
+     * a form this reads.
+     *
+     * A date written as numbers is tried month first and then day first, or the other way round with
+     * [isDayFirst]. A reading with a month above 12 is not a date, so the order only decides a date that both
+     * readings accept, such as 03/04/2027.
      */
     fun shift(text: String, days: Long, isDayFirst: Boolean): String? {
         val date = text.trim()

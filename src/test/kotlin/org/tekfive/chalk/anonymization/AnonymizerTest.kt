@@ -30,7 +30,9 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 
 /**
@@ -219,6 +221,49 @@ class AnonymizerTest {
         )
 
         assertEquals(mapOf("seen" to "[Birthdate]"), anonymized.values())
+    }
+
+    @Test
+    fun `a date in numbers is read month first, unless its first number can only be a day`() {
+        val monthFirst = AnonymizationProfile(everythingElse = Treatment(AnonymizationMethod.Shift(maxDays = 30)))
+        val dayFirst = AnonymizationProfile(
+            everythingElse = Treatment(AnonymizationMethod.Shift(maxDays = 30, isDayFirst = true)),
+        )
+        val key = newKey()
+        val values = mapOf(
+            "in_doubt" to "03/04/2027",
+            "march_4" to "2027-03-04",
+            "april_3" to "2027-04-03",
+            "day_13_first" to "13/01/2027",
+            "month_1_first" to "01/13/2027",
+            "january_13" to "2027-01-13",
+        )
+        val stated = declared(birth, values.keys)
+
+        val byMonth = anonymizer(monthFirst, recognizers(badgePattern), key = key).anonymize(values, stated).values()
+        val byDay = anonymizer(dayFirst, recognizers(badgePattern), key = key).anonymize(values, stated).values()
+
+        val monthThenDay = DateTimeFormatter.ofPattern("MM/dd/uuuu")
+        val dayThenMonth = DateTimeFormatter.ofPattern("dd/MM/uuuu")
+        val january13 = LocalDate.parse(byMonth.getValue("january_13"))
+        assertEquals(
+            LocalDate.parse(byMonth.getValue("march_4")),
+            LocalDate.parse(byMonth.getValue("in_doubt"), monthThenDay),
+        )
+        assertEquals(
+            LocalDate.parse(byDay.getValue("april_3")),
+            LocalDate.parse(byDay.getValue("in_doubt"), dayThenMonth),
+        )
+        assertEquals(
+            listOf(january13, january13, january13, january13),
+            listOf(
+                LocalDate.parse(byMonth.getValue("day_13_first"), dayThenMonth),
+                LocalDate.parse(byMonth.getValue("month_1_first"), monthThenDay),
+                LocalDate.parse(byDay.getValue("day_13_first"), dayThenMonth),
+                LocalDate.parse(byDay.getValue("month_1_first"), monthThenDay),
+            ),
+        )
+        assertEquals(false, january13 == LocalDate.parse("2027-01-13"))
     }
 
     @Test

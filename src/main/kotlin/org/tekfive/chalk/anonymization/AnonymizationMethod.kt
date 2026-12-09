@@ -118,8 +118,11 @@ sealed class AnonymizationMethod {
      * written back in the form it had. Every date anonymized with the same scope moves by the same number of
      * days, so the time between two events of one person stays true while the dates themselves do not.
      *
-     * A date written as numbers with the day and month in doubt, such as `03/04/2027`, is read month first unless
-     * [isDayFirst]. A value that is not a date in a form the method reads is redacted.
+     * A date written as numbers is read month first, unless its first number is above 12 and so can only be a
+     * day: `13/01/2027` is 13 January. With [isDayFirst] it is read day first, unless its second number can only
+     * be a day. Only a date such as `03/04/2027`, where both readings are real dates, depends on the choice.
+     *
+     * A value that is not a date in a form the method reads is redacted.
      */
     class Shift(val maxDays: Int, val isDayFirst: Boolean = false) : AnonymizationMethod() {
         init {

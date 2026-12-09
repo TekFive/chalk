@@ -65,8 +65,11 @@ The table is in order of strictness, strictest first. Strictness decides between
 text.
 
 - `Shift` and `YearOnly` redact a value they cannot read as a date. Dates are read in ISO form, as numbers with
-  slashes or hyphens, and with the month written out in English. A date such as `03/04/2027` is read month first
-  unless the method is told otherwise.
+  slashes or hyphens, and with the month written out in English.
+- A date in numbers is read month first, unless its first number is above 12 and can only be a day, so
+  `13/01/2027` is 13 January. Only a date such as `03/04/2027`, where both readings are real dates, is in doubt.
+  It is read month first unless the method is told to read day first. Each date is decided by itself: one
+  day-first date in a column does not change how the others in it are read.
 - `Pseudonym`, `Synthetic`, and `Shift` need a key and fail when the anonymizer is made without one.
 
 ### One key, the same replacement every time
