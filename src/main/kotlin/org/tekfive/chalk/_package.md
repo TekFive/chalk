@@ -24,6 +24,7 @@ happens to a piece of data.
 ```mermaid
 flowchart LR
     audit --> classification
+    audit --> anonymization
     audit --> resource
     anonymization --> classification
     classification --> resource
@@ -31,5 +32,6 @@ flowchart LR
 
 - `classification`, `anonymization`, and `resource` never use `audit`. An application can classify and anonymize
   data without keeping a ledger, and record policy changes its own way.
-- `audit` uses both. It reads the sensitivity policy to decide what to record, and it writes the changes of
-  audited tables, the classification policy tables among them, to the change chain.
+- `audit` uses all three. It reads the sensitivity policy to decide what to record, and it writes the changes of
+  audited tables, the classification policy tables among them, to the change chain. It also supplies the recorder
+  that writes each anonymization and restore to the event chain.

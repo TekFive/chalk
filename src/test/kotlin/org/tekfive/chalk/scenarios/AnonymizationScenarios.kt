@@ -18,6 +18,8 @@ import org.tekfive.chalk.anonymization.SyntheticValueSource
 import org.tekfive.chalk.anonymization.ColumnAction
 import org.tekfive.chalk.anonymization.Treatment
 import org.tekfive.chalk.anonymization.ValueType
+import org.tekfive.chalk.audit.AuditEntry
+import org.tekfive.chalk.audit.event.AnonymizationEvents
 import org.tekfive.chalk.classification.ClassificationSource
 import org.tekfive.chalk.classification.ClassifiedData
 import org.tekfive.chalk.classification.DataCategory
@@ -391,6 +393,42 @@ class AnonymizationScenarios : Scenario() {
             "Call Imani Okafor on (206) 555-0142 about 536-90-4399, or write to i.okafor@clinic.example.test.",
             mapping.restore(reply),
         )
+    }
+
+    @Test
+    fun `with the ledger passed in, an anonymization and a restore are both in the history of who did them`() {
+        val notes = pipeline("Notes", recognizers(DataTypeTemplate.US_SSN, DataTypeTemplate.EMAIL_ADDRESS))
+        val profile = AnonymizationProfile(everythingElse = Treatment(AnonymizationMethod.Pseudonym()))
+        val ledger = AnonymizationEvents(events, actor = { clinician }, context = { runType.ref("run-7") })
+        val anonymizer = db.transaction { Anonymizer.load(notes, profile, newKey(), recorder = ledger) }
+        val mapping = AnonymizationMapping(ledger)
+
+        val sent = anonymizer.anonymize(
+            mapOf("message" to "Reach m.okafor@example.test about SSN 536-90-4399."),
+            mapping = mapping,
+        )
+        mapping.restore(sent.values().getValue("message"))
+        mapping.restore("Nothing in this text was anonymized.")
+        relay()
+
+        val history = search.byActor(investigator, clinician).entries.map { it.entry }
+        val ssn = "dataType.${id(DataTypeTemplate.US_SSN)}"
+        val email = "dataType.${id(DataTypeTemplate.EMAIL_ADDRESS)}"
+        assertEquals(listOf("anonymization.anonymized", "anonymization.restored"), history.map { it.action })
+        assertEquals(
+            listOf(
+                mapOf("values" to "2", email to "1", ssn to "1", "parts" to "1", "gaps" to "0", "mapped" to "true"),
+                mapOf("values" to "2", email to "1", ssn to "1"),
+            ),
+            history.map { attributesOf(it) },
+        )
+        assertEquals(listOf(runType.ref("run-7"), runType.ref("run-7")), history.map { it.context })
+        assertEquals(true, chainVerifier.verify().isIntact)
+    }
+
+    private fun attributesOf(entry: AuditEntry): Map<String, String?> {
+        val attributes = requireNotNull(entry.payload?.obj("attributes")) { "The entry has no attributes." }
+        return attributes.keys.associateWith { attributes.string(it) }
     }
 
     private fun daysBetween(first: LocalDate, second: LocalDate): Long {

@@ -167,8 +167,11 @@ sequenceDiagram
 
 An application that passes an `AnonymizationRecorder` receives a summary after each anonymization and each
 restore: how many values, by data type, and no content. A restore puts sensitive data back, so it is the event a
-history most needs. The package does not depend on the audit ledger, and an application writes the summary to
-whatever history it keeps.
+history most needs.
+
+The package does not depend on the audit ledger. An application that keeps its own history writes a recorder for
+it. One that uses the ledger passes `AnonymizationEvents` from `org.tekfive.chalk.audit.event`, which writes each
+summary to the event chain.
 
 ### How a profile chooses a treatment
 
@@ -286,5 +289,4 @@ Text is never passed through unexamined.
 
 - Made-up card numbers and other identifiers with check digits. No range is set aside for them, so they are
   masked or given a pseudonym for now.
-- A recorder that writes summaries to the audit ledger, for applications that use it.
 - An optional second examination of the result that fails when anything is still found.

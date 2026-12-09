@@ -41,6 +41,7 @@ Each source package has a `_package.md` that explains it. Start with
 
 * `org.tekfive.chalk.classification`, `org.tekfive.chalk.anonymization`, and `org.tekfive.chalk.resource` must
   never import from `org.tekfive.chalk.audit`. An application may classify and anonymize without the ledger.
+  `audit` may use them: it supplies the recorder that puts the ledger behind an anonymizer.
 * `org.tekfive.chalk.classification` must never import from `org.tekfive.chalk.anonymization`.
 * The library never reads a key or a secret setting. The application passes each key to a constructor.
 * Declare every setting with `Ack` in the class that uses it most.

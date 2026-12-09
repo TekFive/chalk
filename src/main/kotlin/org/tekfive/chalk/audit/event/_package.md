@@ -3,8 +3,8 @@
 This package records events an application declares, such as a sign-in, a failed sign-in, or an exported report.
 The entries go to their own chain, named `event`, and get the same protection as every other audit entry.
 
-The package names no events of its own. An application declares each kind of event in code and records one when
-it happens.
+An application declares each kind of event in code and records one when it happens. The package names two kinds
+of its own, for content that was anonymized and for anonymized content that was restored.
 
 ## Terms
 
@@ -26,6 +26,7 @@ it happens.
 | `EventKindSetting`, `EventHandling` (EventKindSetting.kt) | The stored setting of a kind, and a snapshot of every setting with the kinds' limits applied. |
 | `Occurrence`, `OccurrenceSummary` (Occurrence.kt) | What a caller passes to record an event. |
 | `EventAudit` (EventAudit.kt) | Records an occurrence, and counts the ones a caller let through without a record. |
+| `AnonymizationEvents` (AnonymizationEvents.kt) | Records each anonymization and each restore as an event, when an application passes it to an anonymizer and a mapping. |
 | `EventPayload` (EventPayload.kt) | Writes and reads the payload of an event entry. |
 | `AttributeFingerprinter`, `AttributeFingerprint` (AttributeFingerprinter.kt) | Turns an attribute value into a keyed hash. |
 | `EventAuditIndex`, `EventAttributeFingerprints` (EventAuditIndex.kt) | Makes entries searchable by attribute value once they are in the chain. |
@@ -67,6 +68,30 @@ events.record(
 
 An entry carries the kind's ID in its header and the kind's key as its action. `EventKindSetting.install` creates
 the setting of each declared kind at startup and leaves existing settings as they are.
+
+### Anonymization and restore events
+
+`AnonymizationEvents` is the recorder the `anonymization` package asks for. An application that wants the ledger
+behind its anonymizer passes one in, and leaves it out otherwise.
+
+```kotlin
+val ledger = AnonymizationEvents(events, actor = { currentUser() })
+val anonymizer = Anonymizer.load(classifier, profile, key, recorder = ledger)
+val mapping = AnonymizationMapping(ledger)
+```
+
+| Kind | Key | Recorded when | Can be turned off |
+| --- | --- | --- | --- |
+| Content anonymized | `anonymization.anonymized` | A call to the anonymizer returns. | yes |
+| Anonymized content restored | `anonymization.restored` | A mapping put at least one original back. | no |
+
+- An entry's attributes hold how many values were replaced or restored, in all and for each data type by its id.
+  An anonymization also says how many parts were handed over, how many had a gap, and whether a mapping kept the
+  originals. No attribute holds content.
+- The actor is asked for on each entry, on the thread that did the work, so one anonymizer can serve many users.
+- When the entry cannot be held, the anonymizer or the mapping throws and returns nothing. Restored originals are
+  never handed back unrecorded.
+- Add `AnonymizationEvents.KINDS` to the kinds given to `EventKindSetting.install`.
 
 ### What is code and what is data
 
