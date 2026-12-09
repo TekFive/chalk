@@ -45,6 +45,17 @@ class AnonymizationProfile(
     val byCategory: Map<DataCategory, Treatment> = emptyMap(),
     val onGap: GapAction = GapAction.FAIL,
 ) {
+    /** Every method the profile can apply. */
+    internal val methods: List<AnonymizationMethod>
+        get() {
+            val all = mutableListOf<AnonymizationMethod>()
+            for (treatment in byDataType.values + byCategory.values + everythingElse) {
+                all += treatment.wholeValue
+                all += treatment.inText
+            }
+            return all
+        }
+
     /** [dataType] is null for a data type the anonymizer was not given, which gets [everythingElse]. */
     internal fun treatmentOf(dataTypeId: UUID, dataType: DataType?): Treatment {
         val forDataType = byDataType[dataTypeId]

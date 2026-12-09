@@ -49,4 +49,9 @@ class TablePlan(
     /** The path of the table the plan was made for. */
     val path: String,
     val columns: List<ColumnPlan>,
+    /**
+     * The column that says whose row it is, such as a patient id. Dates that are moved move by the same number
+     * of days in every row with the same value here. Null when the whole table is one scope.
+     */
+    val scopeColumn: String? = null,
 )

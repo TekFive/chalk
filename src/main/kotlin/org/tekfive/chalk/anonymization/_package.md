@@ -19,6 +19,10 @@ of a document, a value is replaced inside a sentence and the words around it sta
 | Stretch | The part of a longer text that one replacement covers. | The nine digits in "SSN 536-90-4399 on file" |
 | Gap | A part a pipeline stage could not fully examine. | A model failed on a page |
 | Replacement | The record of one stretch or whole value that was replaced: positions and no text. | Characters 4 to 15 became characters 4 to 32 |
+| Pseudonym | A made-up token that stands for one value and is the same every time that value is met. | `Person-7F3A9C21` |
+| Key | The secret every pseudonym and every moved date is derived from. The application supplies it. | |
+| Scope | What a piece of content belongs to, as the application names it. Dates move together within one. | One patient, one document |
+| Mapping | The originals behind the replacements of one or more calls, kept in memory so they can be put back. | |
 | Value type | What a value must still be afterward, as the application's schema says. | A `visits` column holds numbers |
 | Table plan | One decision per column of a table, made once and applied to every row. | Replace every `ssn` cell, examine every `notes` cell |
 
@@ -28,6 +32,11 @@ of a document, a value is replaced inside a sentence and the words around it sta
 | --- | --- |
 | `Anonymizer`, `IncompleteExamination` (Anonymizer.kt) | Examines content with a pipeline and applies a profile to every part. Fails or redacts a part that has a gap. |
 | `AnonymizationMethod`, `MethodContext` (AnonymizationMethod.kt) | The fixed list of methods and what each does to a value. |
+| `AnonymizationKey` (AnonymizationKey.kt) | Derives a pseudonym's token and a date's move from the application's key. |
+| `AnonymizationMapping`, `MappedValue`, `StoredMapping` (AnonymizationMapping.kt) | The originals behind restorable replacements, restoring them in other text, and an encrypted copy for storage. |
+| `AnonymizationRecorder`, `AnonymizationSummary`, `RestoreSummary` (AnonymizationRecorder.kt) | Where an application receives a count of what each call replaced or restored. |
+| `Replacer`, `Call` (Replacer.kt) | Applies a method to one value, counts it, and adds it to the call's mapping. |
+| `DateText` (DateText.kt) | Reads a date in the form it was written and writes one back the same way. |
 | `AnonymizationProfile`, `Treatment`, `GapAction` (AnonymizationProfile.kt) | Which method each data type gets, and what happens to a part with a gap. |
 | `ValueType` (ValueType.kt) | The types a value can be required to stay. |
 | `Anonymized`, `AnonymizedPart`, `Replacement`, `AnonymizedTable` (Anonymized.kt) | The rewritten parts or table and where each replacement was made. |
@@ -39,15 +48,81 @@ of a document, a value is replaced inside a sentence and the words around it sta
 
 ### Methods
 
-| Method | What it leaves | Example |
-| --- | --- | --- |
-| `Remove` | Nothing. The field is absent from the result. Whole values only. | `ssn` is no longer a field |
-| `Redact` | A placeholder that names the data type, or one the application chose. | `[US Social Security Number]` |
-| `Mask` | The last few letters and digits, with the rest shown as `*`. | `****-****-****-1234` |
-| `Keep` | The value as it is. | |
+| Method | What it leaves | Example | Can be restored |
+| --- | --- | --- | --- |
+| `Remove` | Nothing. The field is absent from the result. Whole values only. | `ssn` is no longer a field | no |
+| `Redact` | A placeholder that names the data type, or one the application chose. | `[US SSN]` | no |
+| `Pseudonym` | A token that is the same for the same value and different for different ones. | `Person-7F3A9C21` | yes |
+| `Shift` | A date moved by a hidden number of days, in the form it was written. | `03/12/2027` becomes `02/27/2027` | no |
+| `YearOnly` | The year of a date. | `03/14/1984` becomes `1984` | no |
+| `Mask` | The first or last few letters and digits, with the rest shown as `*`. | `****-****-****-1234`, `981**` | no |
+| `Keep` | The value as it is. | | |
 
 The table is in order of strictness, strictest first. Strictness decides between methods that apply to the same
 text.
+
+- `Shift` and `YearOnly` redact a value they cannot read as a date. Dates are read in ISO form, as numbers with
+  slashes or hyphens, and with the month written out in English. A date such as `03/04/2027` is read month first
+  unless the method is told otherwise.
+- `Pseudonym` and `Shift` need a key and fail when the anonymizer is made without one.
+
+### One key, the same replacement every time
+
+```mermaid
+flowchart LR
+    A[Value] --> B[Standard form by the data type's normalization rule]
+    B --> C[Keyed hash with the data type's id]
+    C --> D[Token]
+```
+
+- A pseudonym is computed, not looked up. The same value gets the same token in every call, document, and
+  table, with nothing stored, and `John Smith` and `JOHN SMITH` get the same one because both have the same
+  standard form.
+- The application passes the key in as a Tink `PrfSet`. The library never reads a key from a setting. The key
+  protects the originals as an encryption key would, so it belongs in a keyset of its own.
+- A token has `ANONYMIZATION_PSEUDONYM_CHARACTERS` hexadecimal characters, 8 by default. Two different values can
+  share a token by chance, and the chance grows with the number of values. A mapping notices this and does not
+  restore such a token.
+- A date's move is derived from the key and the scope. Every date in one scope moves by the same number of
+  days, so the time between two events of one person stays true. A table plan names the column that holds each
+  row's scope.
+
+### Restoring
+
+`AnonymizationMapping` holds the original of each replacement that stands for one value: a pseudonym. The
+application creates one, hands it to the calls whose results it will want to turn back, and decides how long to
+keep it.
+
+```mermaid
+sequenceDiagram
+    participant App as Application
+    participant A as Anonymizer
+    participant M as Mapping
+    participant X as Model or other system
+    App->>A: anonymize(message, mapping)
+    A->>M: token and original
+    A-->>App: message with tokens
+    App->>X: message with tokens
+    X-->>App: answer with tokens
+    App->>M: restore(answer)
+    M-->>App: answer with originals
+```
+
+- A restore replaces a token wherever it appears, whatever its letter case, so it works on text that was never
+  anonymized, such as a model's answer. A token inside a longer word or number is left alone.
+- A token the other system reworded or shortened is not found. Tokens survive a round trip better than values
+  that read like real ones.
+- The mapping is as sensitive as the content was. It is never logged, and its text form shows a count only.
+- `seal` encrypts a mapping with a key the application passes in, for storage or another process. `open` reads
+  it back. With neither, nothing about an anonymization is ever stored.
+- Placeholders, masks, years, and moved dates stand for many originals and are not kept.
+
+### Recording
+
+An application that passes an `AnonymizationRecorder` receives a summary after each anonymization and each
+restore: how many values, by data type, and no content. A restore puts sensitive data back, so it is the event a
+history most needs. The package does not depend on the audit ledger, and an application writes the summary to
+whatever history it keeps.
 
 ### How a profile chooses a treatment
 
@@ -94,7 +169,8 @@ A value is handed over as text whatever it is. The application says, by path or 
 stay a number, a date, a date with a time, or a boolean.
 
 - Such a value is never a sentence, so anything found in it counts as the whole value.
-- `Keep` and `Remove` leave a valid value of any type. `Redact` and `Mask` leave text.
+- `Keep` and `Remove` leave a valid value of any type. `Shift` and `YearOnly` leave a date. `Pseudonym` leaves a
+  number made of digits. `Redact` and `Mask` leave only text.
 - In a record, a method that would not leave a valid value gives way to removing the value. A number that cannot
   become a placeholder is not left readable.
 - In a table plan the same case is an error, raised when the plan is made and not at some later row.
@@ -155,10 +231,12 @@ Text is never passed through unexamined.
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `ANONYMIZATION_BATCH_PARTS` | 500 | Parts of content, or cells of a table, examined together. |
+| `ANONYMIZATION_PSEUDONYM_CHARACTERS` | 8 | Hexadecimal characters in a pseudonym's token. |
 | `ANONYMIZATION_COLUMN_WHOLE_PERCENT` | 50 | Percent of a column's examined cells a data type must be the whole value of for the column to be treated as that data type in every row. |
 
 ## TODO
 
-- Generalizing, date shifting, and keyed pseudonyms, with a mapping the application can use to restore them.
 - Synthetic values from a source the application supplies.
+- A recorder that writes summaries to the audit ledger, for applications that use it.
+- Bands for numbers such as ages.
 - An optional second examination of the result that fails when anything is still found.

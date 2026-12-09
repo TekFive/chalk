@@ -1,8 +1,19 @@
 package org.tekfive.chalk.scenarios
 
+import com.google.crypto.tink.Aead
+import com.google.crypto.tink.KeysetHandle
+import com.google.crypto.tink.RegistryConfiguration
+import com.google.crypto.tink.prf.PredefinedPrfParameters
+import com.google.crypto.tink.prf.PrfConfig
+import com.google.crypto.tink.prf.PrfSet
+import org.tekfive.chalk.anonymization.AnonymizationKey
+import org.tekfive.chalk.anonymization.AnonymizationMapping
 import org.tekfive.chalk.anonymization.AnonymizationMethod
 import org.tekfive.chalk.anonymization.AnonymizationProfile
+import org.tekfive.chalk.anonymization.AnonymizationRecorder
+import org.tekfive.chalk.anonymization.AnonymizationSummary
 import org.tekfive.chalk.anonymization.Anonymizer
+import org.tekfive.chalk.anonymization.RestoreSummary
 import org.tekfive.chalk.anonymization.ColumnAction
 import org.tekfive.chalk.anonymization.Treatment
 import org.tekfive.chalk.anonymization.ValueType
@@ -19,6 +30,10 @@ import org.tekfive.chalk.classification.recognizer.ContentKind
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
+import org.tekfive.keep.encryption.KeysetTemplate
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /** Content an application hides sensitive data in before it sends the content on. */
@@ -243,6 +258,124 @@ class AnonymizationScenarios : Scenario() {
                 "does, or remove the column.",
             refused.message,
         )
+    }
+
+    @Test
+    fun `a message goes out under pseudonyms and the answer comes back with the originals restored`() {
+        val notes = pipeline("Notes", recognizers(DataTypeTemplate.US_SSN, DataTypeTemplate.EMAIL_ADDRESS))
+        val profile = AnonymizationProfile(everythingElse = Treatment(AnonymizationMethod.Pseudonym()))
+        val recorder = Recorded()
+        val anonymizer = db.transaction { Anonymizer.load(notes, profile, newKey(), recorder) }
+        val mapping = AnonymizationMapping(recorder)
+
+        val first = anonymizer.anonymize(
+            mapOf("message" to "Reach m.okafor@example.test about SSN 536-90-4399."),
+            mapping = mapping,
+        )
+        val second = anonymizer.anonymize(
+            mapOf("message" to "M.Okafor@Example.test wrote again, and so did p.raman@example.test."),
+            mapping = mapping,
+        )
+
+        val sent = first.values().getValue("message")
+        val shape = Regex("Reach (Email-Address-[0-9A-F]{8}) about SSN (US-SSN-[0-9A-F]{8})\\.").matchEntire(sent)
+        val (email, ssn) = requireNotNull(shape) { "The message did not go out under pseudonyms." }.destructured
+        assertEquals(
+            "$email wrote again, and so did Email-Address-",
+            second.values().getValue("message").dropLast(9),
+        )
+        assertEquals(listOf(3, 0), listOf(mapping.size, mapping.shared))
+
+        val reply = "I will write to ${email.lowercase()} and file it under $ssn's record."
+        val stored = mapping.seal(aead, "conversation-1".toByteArray())
+        val later = AnonymizationMapping.open(stored, aead, "conversation-1".toByteArray(), recorder)
+
+        val restored = "I will write to m.okafor@example.test and file it under 536-90-4399's record."
+        assertEquals(listOf(restored, restored), listOf(mapping.restore(reply), later.restore(reply)))
+        assertEquals(
+            listOf(
+                mapOf(id(DataTypeTemplate.EMAIL_ADDRESS) to 1, id(DataTypeTemplate.US_SSN) to 1),
+                mapOf(id(DataTypeTemplate.EMAIL_ADDRESS) to 2),
+            ),
+            recorder.anonymized.map { it.replacementsByDataType },
+        )
+        assertEquals(
+            listOf(mapOf(id(DataTypeTemplate.EMAIL_ADDRESS) to 1, id(DataTypeTemplate.US_SSN) to 1)),
+            recorder.restored.map { it.restoredByDataType }.distinct(),
+        )
+    }
+
+    @Test
+    fun `the dates of one person move by the same number of days, in the form each was written`() {
+        val visits = pipeline("Visits", recognizers(DataTypeTemplate.DATE_TIME))
+        val profile = AnonymizationProfile(everythingElse = Treatment(AnonymizationMethod.Shift(maxDays = 30)))
+        val anonymizer = db.transaction { Anonymizer.load(visits, profile, newKey()) }
+        val visit = mapOf(
+            "visit.admitted" to "2027-03-12",
+            "visit.discharged" to "03/19/2027",
+            "visit.note" to "Admitted on 2027-03-12 and reviewed the same day.",
+        )
+
+        val moved = anonymizer.anonymize(visit, scope = "patient-1").values()
+        val again = anonymizer.anonymize(visit, scope = "patient-1").values()
+
+        val admitted = LocalDate.parse(moved.getValue("visit.admitted"))
+        val discharged = LocalDate.parse(moved.getValue("visit.discharged"), DateTimeFormatter.ofPattern("MM/dd/uuuu"))
+        val days = ChronoUnit.DAYS.between(LocalDate.parse("2027-03-12"), admitted)
+        assertEquals(7L, ChronoUnit.DAYS.between(admitted, discharged))
+        assertEquals(true, days != 0L && days in -30L..30L)
+        assertEquals("Admitted on $admitted and reviewed the same day.", moved.getValue("visit.note"))
+        assertEquals(moved, again)
+    }
+
+    @Test
+    fun `a table's dates move together for each person the scope column names`() {
+        val visits = pipeline("Visits", recognizers(DataTypeTemplate.DATE_TIME))
+        val profile = AnonymizationProfile(everythingElse = Treatment(AnonymizationMethod.Shift(maxDays = 30)))
+        val anonymizer = db.transaction { Anonymizer.load(visits, profile, newKey()) }
+        val table = TableContent(
+            "Visits",
+            listOf(
+                TableColumn("patient", listOf("patient-1", "patient-2", "patient-1", "patient-2")),
+                TableColumn("visit_date", listOf("2027-03-12", "2027-03-12", "2027-03-19", "2027-04-02")),
+            ),
+        )
+
+        val plan = anonymizer.plan(table, trusted = setOf("patient"), scopeColumn = "patient")
+        val dates = anonymizer.anonymize(plan, table).table.columns.single { it.name == "visit_date" }.cells
+            .map { LocalDate.parse(it) }
+
+        assertEquals(ColumnAction.REPLACE_EVERY_CELL, plan.columns.single { it.name == "visit_date" }.action)
+        assertEquals(listOf(7L, 21L), listOf(daysBetween(dates[0], dates[2]), daysBetween(dates[1], dates[3])))
+        assertEquals(emptyList<LocalDate>(), dates.filter { it == LocalDate.parse("2027-03-12") })
+    }
+
+    private fun daysBetween(first: LocalDate, second: LocalDate): Long {
+        return ChronoUnit.DAYS.between(first, second)
+    }
+
+    private val aead: Aead by lazy {
+        KeysetTemplate.generateNewKeysetHandle().getPrimitive(RegistryConfiguration.get(), Aead::class.java)
+    }
+
+    private fun newKey(): AnonymizationKey {
+        PrfConfig.register()
+        val keys = KeysetHandle.generateNew(PredefinedPrfParameters.HMAC_SHA256_PRF)
+        return AnonymizationKey(keys.getPrimitive(RegistryConfiguration.get(), PrfSet::class.java))
+    }
+
+    /** Keeps the summaries it is given, as an application's own history would. */
+    private class Recorded : AnonymizationRecorder() {
+        val anonymized = mutableListOf<AnonymizationSummary>()
+        val restored = mutableListOf<RestoreSummary>()
+
+        override fun anonymized(summary: AnonymizationSummary) {
+            anonymized += summary
+        }
+
+        override fun restored(summary: RestoreSummary) {
+            restored += summary
+        }
     }
 
     private fun id(template: DataTypeTemplate): UUID {

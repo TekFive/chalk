@@ -64,12 +64,20 @@ internal class Stretch(first: Found) {
 internal class PartRewriter(
     private val profile: AnonymizationProfile,
     private val dataTypesById: Map<UUID, DataType>,
+    private val replacer: Replacer,
 ) {
     /**
      * [declared] are the data types the application states for the part's whole value. A value whose [type] is
      * not text is never a sentence, so everything found in it counts as the whole value.
      */
-    fun rewrite(part: ContentPart, findings: PartFindings, declared: Set<UUID>, type: ValueType): AnonymizedPart {
+    fun rewrite(
+        part: ContentPart,
+        findings: PartFindings,
+        declared: Set<UUID>,
+        type: ValueType,
+        call: Call,
+        scope: String?,
+    ): AnonymizedPart {
         val text = part.text
         val firstFilled = text.indexOfFirst { !it.isWhitespace() }
         val lastFilled = text.indexOfLast { !it.isWhitespace() }
@@ -100,9 +108,9 @@ internal class PartRewriter(
         val hiddenInside = inside.filter { it.isHidden }
         val wholeChoice = Found.strictest(whole)
         if (wholeChoice != null) {
-            return replaceWhole(part, wholeChoice, whole, hiddenInside, type)
+            return replaceWhole(part, wholeChoice, whole, hiddenInside, type, call, scope)
         }
-        return replaceInside(part, hiddenInside)
+        return replaceInside(part, hiddenInside, call, scope)
     }
 
     private fun wholeValue(dataTypeId: UUID, score: Double, text: String): Found {
@@ -127,6 +135,8 @@ internal class PartRewriter(
         whole: List<Found>,
         inside: List<Found>,
         type: ValueType,
+        call: Call,
+        scope: String?,
     ): AnonymizedPart {
         var chosen = wholeChoice
         val dataTypeIds = LinkedHashSet<UUID>()
@@ -147,7 +157,7 @@ internal class PartRewriter(
         } else {
             AnonymizationMethod.Remove
         }
-        val replaced = method.replace(part.text, contextOf(chosen))
+        val replaced = replacer.replace(method, chosen.dataTypeId, part.text, type, call, scope)
         val newEnd = replaced?.length ?: 0
         val replacement = Replacement(
             dataTypeId = chosen.dataTypeId,
@@ -162,7 +172,7 @@ internal class PartRewriter(
         return AnonymizedPart(part.path, part.kind, part.page, replaced, listOf(replacement))
     }
 
-    private fun replaceInside(part: ContentPart, hidden: List<Found>): AnonymizedPart {
+    private fun replaceInside(part: ContentPart, hidden: List<Found>, call: Call, scope: String?): AnonymizedPart {
         val text = part.text
         if (hidden.isEmpty()) {
             return AnonymizedPart(part.path, part.kind, part.page, text, emptyList())
@@ -176,7 +186,8 @@ internal class PartRewriter(
             val chosen = stretch.chosen
             val original = text.substring(stretch.start, stretch.end)
             // A method for text never removes, so there is always something to put in its place.
-            val replaced = chosen.method.replace(original, contextOf(chosen)) ?: ""
+            val type = ValueType.TEXT
+            val replaced = replacer.replace(chosen.method, chosen.dataTypeId, original, type, call, scope) ?: ""
             val newStart = rewritten.length
             rewritten.append(replaced)
             replacements += Replacement(
@@ -207,10 +218,6 @@ internal class PartRewriter(
             }
         }
         return stretches
-    }
-
-    private fun contextOf(found: Found): MethodContext {
-        return MethodContext(dataTypesById[found.dataTypeId])
     }
 
     /**

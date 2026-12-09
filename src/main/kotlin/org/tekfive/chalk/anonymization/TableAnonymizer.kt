@@ -2,7 +2,6 @@ package org.tekfive.chalk.anonymization
 
 import org.tekfive.ack.Ack
 import org.tekfive.chalk.classification.ClassifiedData
-import org.tekfive.chalk.classification.DataType
 import org.tekfive.chalk.classification.pipeline.ColumnInspection
 import org.tekfive.chalk.classification.pipeline.ContentPart
 import org.tekfive.chalk.classification.pipeline.CoverageGap
@@ -23,14 +22,18 @@ internal class TableAnonymizer(
     private val anonymizer: Anonymizer,
     private val classifier: PipelineClassifier,
     private val profile: AnonymizationProfile,
-    private val dataTypesById: Map<UUID, DataType>,
+    private val replacer: Replacer,
 ) {
     fun plan(
         table: TableContent,
         declared: ClassifiedData?,
         types: Map<String, ValueType>,
         trusted: Set<String>,
+        scopeColumn: String?,
     ): TablePlan {
+        require(scopeColumn == null || table.columns.any { it.name == scopeColumn }) {
+            "The table has no column named '$scopeColumn' to take each row's scope from."
+        }
         val inspection = classifier.inspectTable(table)
         val columns = mutableListOf<ColumnPlan>()
         for (column in inspection.columns) {
@@ -41,7 +44,7 @@ internal class TableAnonymizer(
                 plan(column, declared, type)
             }
         }
-        return TablePlan(table.path, columns)
+        return TablePlan(table.path, columns, scopeColumn)
     }
 
     private fun plan(column: ColumnInspection, declared: ClassifiedData?, type: ValueType): ColumnPlan {
@@ -58,7 +61,7 @@ internal class TableAnonymizer(
 
         val candidates = mutableListOf<Found>()
         for (dataTypeId in dataTypeIds) {
-            val method = profile.treatmentOf(dataTypeId, dataTypesById[dataTypeId]).wholeValue
+            val method = profile.treatmentOf(dataTypeId, replacer.dataTypeOf(dataTypeId)).wholeValue
             candidates += Found(dataTypeId, COLUMN_SCORE, 0, 0, method)
         }
         val chosen = Found.strictest(candidates)
@@ -93,7 +96,8 @@ internal class TableAnonymizer(
         )
     }
 
-    fun anonymize(plan: TablePlan, table: TableContent): AnonymizedTable {
+    fun anonymize(plan: TablePlan, table: TableContent, call: Call): AnonymizedTable {
+        val scopes = scopesOf(plan, table)
         val plannedByName = plan.columns.associateBy { it.name }
         val kept = mutableListOf<TableColumn>()
         val removed = mutableListOf<String>()
@@ -111,7 +115,7 @@ internal class TableAnonymizer(
             when (planned.action) {
                 ColumnAction.PASS_THROUGH -> kept += column
                 ColumnAction.REPLACE_EVERY_CELL -> {
-                    val replaced = replaceEveryCell(column, planned)
+                    val replaced = replaceEveryCell(column, planned, call, scopes)
                     replacedCells += replaced.count { it != null && it.isNotBlank() }
                     kept += TableColumn(column.name, replaced)
                 }
@@ -123,27 +127,41 @@ internal class TableAnonymizer(
             }
         }
 
-        val result = examine(examined)
+        val result = examine(examined, call, scopes)
         replacedCells += result.replacedCells
         return AnonymizedTable(TableContent(table.path, kept), removed, replacedCells, result.gaps)
     }
 
-    private fun replaceEveryCell(column: TableColumn, planned: ColumnPlan): List<String?> {
+    /** The scope of each row: its cell in the plan's scope column, or none when the plan names no such column. */
+    private fun scopesOf(plan: TablePlan, table: TableContent): List<String?>? {
+        val name = plan.scopeColumn
+            ?: return null
+        val column = table.columns.firstOrNull { it.name == name }
+        requireNotNull(column) { "The table has no column named '$name', which the plan takes each row's scope from." }
+        return column.cells
+    }
+
+    private fun replaceEveryCell(
+        column: TableColumn,
+        planned: ColumnPlan,
+        call: Call,
+        scopes: List<String?>?,
+    ): List<String?> {
         val method = checkNotNull(planned.method) { "Column '${planned.name}' is replaced and names no method." }
-        val context = MethodContext(dataTypesById[planned.dataTypeId])
         val replaced = mutableListOf<String?>()
-        for (cell in column.cells) {
+        for ((row, cell) in column.cells.withIndex()) {
             if (cell == null || cell.isBlank()) {
                 replaced += cell
             } else {
-                replaced += method.replace(cell, context)
+                val scope = scopes?.getOrNull(row)
+                replaced += replacer.replace(method, planned.dataTypeId, cell, planned.type, call, scope)
             }
         }
         return replaced
     }
 
     /** Examines the filled cells of [columns] and writes what each becomes back into the column's list. */
-    private fun examine(columns: List<ExaminedColumn>): ExaminedCells {
+    private fun examine(columns: List<ExaminedColumn>, call: Call, scopes: List<String?>?): ExaminedCells {
         val parts = mutableListOf<ContentPart>()
         val places = mutableListOf<CellPlace>()
         val statedByPath = HashMap<String, Set<UUID>>()
@@ -159,7 +177,8 @@ internal class TableAnonymizer(
             }
         }
 
-        val anonymized = anonymizer.rewrite(parts, statedByPath, typesByPath)
+        val partScopes = places.map { scopes?.getOrNull(it.row) }
+        val anonymized = anonymizer.rewrite(parts, statedByPath, typesByPath, call, partScopes)
         var replacedCells = 0
         for ((index, part) in anonymized.parts.withIndex()) {
             val place = places[index]

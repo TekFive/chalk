@@ -1,5 +1,10 @@
 package org.tekfive.chalk.anonymization
 
+import com.google.crypto.tink.KeysetHandle
+import com.google.crypto.tink.RegistryConfiguration
+import com.google.crypto.tink.prf.PredefinedPrfParameters
+import com.google.crypto.tink.prf.PrfConfig
+import com.google.crypto.tink.prf.PrfSet
 import org.tekfive.chalk.classification.ClassificationSource
 import org.tekfive.chalk.classification.ClassifiedData
 import org.tekfive.chalk.classification.DataType
@@ -39,7 +44,9 @@ class AnonymizerTest {
     private val card = DataType("Card", null, searchable = false, NormalizationRule.DIGITS)
     private val person = DataType("Person", null, searchable = false, NormalizationRule.NAME_FOLD)
     private val slow = DataType("Slow", null, searchable = false, NormalizationRule.EXACT)
-    private val dataTypes = listOf(badge, card, person, slow)
+    private val birth = DataType("Birthdate", null, searchable = false, NormalizationRule.ISO_DATE)
+    private val dataTypes = listOf(badge, card, person, slow, birth)
+    private val stated = ClassificationSource.Manual("synthetic-admin", now)
 
     private val badgePattern = pattern(badge, "Badge", "B[0-9]{5}")
     private val redactAll = AnonymizationProfile(everythingElse = Treatment(AnonymizationMethod.Redact()))
@@ -57,9 +64,21 @@ class AnonymizerTest {
         profile: AnonymizationProfile,
         vararg stages: StageDefinition,
         models: ModelProvider? = null,
+        key: AnonymizationKey? = null,
     ): Anonymizer {
         val definition = PipelineDefinition(UUID.randomUUID(), "Test", 5, 0.35, 0.4, stages.toList())
-        return Anonymizer(PipelineClassifier(definition, "digest-1", clock, models), profile, dataTypes)
+        return Anonymizer(PipelineClassifier(definition, "digest-1", clock, models), profile, dataTypes, key)
+    }
+
+    private fun newKey(): AnonymizationKey {
+        PrfConfig.register()
+        val keys = KeysetHandle.generateNew(PredefinedPrfParameters.HMAC_SHA256_PRF)
+        return AnonymizationKey(keys.getPrimitive(RegistryConfiguration.get(), PrfSet::class.java))
+    }
+
+    /** States [dataType] for the whole value at each of [paths], as an application that knows its schema does. */
+    private fun declared(dataType: DataType, paths: Collection<String>): ClassifiedData {
+        return ClassifiedData(paths.map { FieldClassification(it, dataType.id, stated) })
     }
 
     /** Answers every request with [matches]. */
@@ -140,15 +159,91 @@ class AnonymizerTest {
             "short" to "7a",
             "accented" to "Zoë Müller",
         )
-        val stated = ClassificationSource.Manual("synthetic-admin", now)
-        val declared = ClassifiedData(values.keys.map { FieldClassification(it, card.id, stated) })
-
-        val anonymized = anonymizer(profile, recognizers(badgePattern)).anonymize(values, declared)
+        val anonymized = anonymizer(profile, recognizers(badgePattern)).anonymize(values, declared(card, values.keys))
 
         assertEquals(
             mapOf("long" to "****-****-****-1234", "exact" to "****", "short" to "**", "accented" to "*** **ller"),
             anonymized.values(),
         )
+    }
+
+    @Test
+    fun `a mask can keep the start of a value, as for the first digits of a postal code`() {
+        val profile = AnonymizationProfile(everythingElse = Treatment(AnonymizationMethod.Mask(keepFirst = 3)))
+        val values = mapOf("zip" to "98101-4421", "short" to "981")
+
+        val anonymized = anonymizer(profile, recognizers(badgePattern)).anonymize(values, declared(card, values.keys))
+
+        assertEquals(mapOf("zip" to "981**-****", "short" to "***"), anonymized.values())
+    }
+
+    @Test
+    fun `a date is cut to its year, as text or as a date, and a value with no year is redacted`() {
+        val profile = AnonymizationProfile(everythingElse = Treatment(AnonymizationMethod.YearOnly))
+        val inText = pattern(birth, "Date", "[0-9]{2}/[0-9]{2}/[0-9]{4}")
+        val values = mapOf(
+            "born" to "03/14/1984",
+            "born_on" to "1984-03-14",
+            "season" to "last spring",
+            "note" to "Born 03/14/1984 in Riverton.",
+        )
+
+        val anonymized = anonymizer(profile, recognizers(inText)).anonymize(
+            values,
+            declared(birth, listOf("born", "born_on", "season")),
+            types = mapOf("born_on" to ValueType.DATE),
+        )
+
+        assertEquals(
+            mapOf(
+                "born" to "1984",
+                "born_on" to "1984-01-01",
+                "season" to "[Birthdate]",
+                "note" to "Born 1984 in Riverton.",
+            ),
+            anonymized.values(),
+        )
+    }
+
+    @Test
+    fun `a value that is not a date cannot be moved, so it is redacted, or removed where it must stay a date`() {
+        val profile = AnonymizationProfile(everythingElse = Treatment(AnonymizationMethod.Shift(maxDays = 30)))
+        val values = mapOf("seen" to "sometime in March", "seen_on" to "sometime in March")
+
+        val anonymized = anonymizer(profile, recognizers(badgePattern), key = newKey()).anonymize(
+            values,
+            declared(birth, values.keys),
+            types = mapOf("seen_on" to ValueType.DATE),
+        )
+
+        assertEquals(mapOf("seen" to "[Birthdate]"), anonymized.values())
+    }
+
+    @Test
+    fun `a number that must stay a number gets a pseudonym of digits, the same one each time`() {
+        val profile = AnonymizationProfile(everythingElse = Treatment(AnonymizationMethod.Pseudonym()))
+        val anonymizer = anonymizer(profile, recognizers(badgePattern), key = newKey())
+        val values = mapOf("member" to "536904399", "other" to "536812204")
+        val types = mapOf("member" to ValueType.NUMBER, "other" to ValueType.NUMBER)
+
+        val first = anonymizer.anonymize(values, declared(card, values.keys), types).values()
+        val second = anonymizer.anonymize(values, declared(card, values.keys), types).values()
+
+        val member = first.getValue("member")
+        assertEquals(first, second)
+        assertEquals(listOf(true, true), first.values.map { Regex("[1-9][0-9]{8}").matches(it) })
+        assertEquals(listOf(false, false), listOf(member == "536904399", member == first.getValue("other")))
+    }
+
+    @Test
+    fun `a profile with a method that needs a key is refused when no key is given`() {
+        val profile = AnonymizationProfile(everythingElse = Treatment(AnonymizationMethod.Pseudonym()))
+
+        val refused = assertThrows(IllegalArgumentException::class.java) {
+            anonymizer(profile, recognizers(badgePattern))
+        }
+
+        assertEquals("The profile names a method that needs an anonymization key, and none was given.", refused.message)
     }
 
     @Test
