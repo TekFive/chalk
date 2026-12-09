@@ -46,8 +46,8 @@ records, finds, keeps, and removes what it should.
 | `DocumentScenarios` | A document's own marking decides its level and who may receive it. |
 | `FoundValueScenarios` | A note and a paged document found by a number inside their text, and a corrected note. |
 | `RecognizerScenarios` | Field names and numbers that are easy to misread, each with the exact data types expected. |
-| `AnonymizationScenarios` | A record, a note, and a paged document with the data a pipeline finds in them hidden by a profile. |
-| `AnonymizationLeakScenarios` | How much of the labeled samples and documents can still be read after every data type is redacted. |
+| `AnonymizationScenarios` | A record, a note, and a paged document with the data a pipeline finds in them hidden by a profile, by recognizers and by a model. |
+| `AnonymizationLeakScenarios` | How much of the labeled samples and documents can still be read after every data type is redacted, by recognizers alone and by every stage. |
 | `ClassificationAccuracyScenarios` | Recognizers, each model, and all stages together over the labeled samples. |
 | `DocumentAccuracyScenarios` | A markings stage, recognizers, and models over the labeled documents. |
 | `AccuracyMeasurementScenarios` | The accuracy and leak measurements themselves count correctly. |
@@ -193,6 +193,21 @@ packages and models. Without it they are skipped and the rest run.
 ```bash
 CLASSIFICATION_MODEL_PYTHON_EXECUTABLE=/path/to/.venv/bin/python ./gradlew test --tests 'org.tekfive.chalk.scenarios.*'
 ```
+
+- **No graphics card is needed.** The three models run on a processor. Install the processor build of torch
+  first, which is a fraction of the size of the default one:
+
+```bash
+python3 -m venv /path/to/.venv
+/path/to/.venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu
+/path/to/.venv/bin/pip install -r src/main/python/requirements.txt
+HF_HOME=/path/to/models /path/to/.venv/bin/python src/main/python/model_worker/download_models.py
+```
+
+- Set `HF_HOME` to the same directory when running the tests. The worker never downloads, so it reads the models
+  from there.
+- The environment and the models take about 3.6 GB of disk.
+- On four processor cores the model scenarios add about two and a half minutes to a run.
 
 ## TODO
 

@@ -25,6 +25,7 @@ import org.tekfive.chalk.classification.ClassifiedData
 import org.tekfive.chalk.classification.DataCategory
 import org.tekfive.chalk.classification.DataTypeTemplate
 import org.tekfive.chalk.classification.FieldClassification
+import org.tekfive.chalk.classification.model.ClassificationModel
 import org.tekfive.chalk.classification.pipeline.ContentPart
 import org.tekfive.chalk.classification.pipeline.PipelineClassifier
 import org.tekfive.chalk.classification.pipeline.TableColumn
@@ -451,6 +452,33 @@ class AnonymizationScenarios : Scenario() {
         assertEquals(ValidationOutcome.NOT_APPLICABLE, routing)
         assertEquals(sent, anonymizer.anonymize(record, declared).values())
         assertEquals(record, mapping.restore(sent))
+    }
+
+    @Test
+    @NeedsModels
+    fun `the people, place, and date a model finds in a note are replaced, and the people are restored`() {
+        val notes = pipeline("Clinic notes", model(ClassificationModel.SPACY))
+        val profile = AnonymizationProfile(
+            everythingElse = Treatment(AnonymizationMethod.Redact()),
+            byDataType = mapOf(id(DataTypeTemplate.PERSON) to Treatment(AnonymizationMethod.Pseudonym())),
+        )
+        val anonymizer = db.transaction { Anonymizer.load(notes, profile, newKey()) }
+        val mapping = AnonymizationMapping()
+        val note = "Priya Raman saw Imani Okafor in Tacoma on March 3, 2027. Imani Okafor will return for a chest film."
+
+        val sent = anonymizer.anonymize(mapOf("visit.note" to note), mapping = mapping).values().getValue("visit.note")
+
+        val form = Regex(
+            "(Person-[0-9A-F]{8}) saw (Person-[0-9A-F]{8}) in \\[Location] on \\[Date/Time]\\. " +
+                "(Person-[0-9A-F]{8}) will return for a chest film\\.",
+        )
+        val people = requireNotNull(form.matchEntire(sent)) { "The note did not come back in the expected form." }
+        val (clinician, patient, patientAgain) = people.destructured
+        assertEquals(listOf(true, false), listOf(patient == patientAgain, clinician == patient))
+        assertEquals(
+            "Priya Raman saw Imani Okafor in [Location] on [Date/Time]. Imani Okafor will return for a chest film.",
+            mapping.restore(sent),
+        )
     }
 
     @Test

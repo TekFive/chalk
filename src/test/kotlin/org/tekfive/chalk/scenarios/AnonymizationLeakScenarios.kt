@@ -5,6 +5,10 @@ import org.tekfive.chalk.anonymization.AnonymizationProfile
 import org.tekfive.chalk.anonymization.Anonymizer
 import org.tekfive.chalk.anonymization.Treatment
 import org.tekfive.chalk.classification.DataTypeTemplate
+import org.tekfive.chalk.classification.model.ClassificationModel
+import org.tekfive.chalk.classification.model.ClassificationModel.GLINER
+import org.tekfive.chalk.classification.model.ClassificationModel.MEDICAL
+import org.tekfive.chalk.classification.model.ClassificationModel.SPACY
 import org.tekfive.chalk.scenarios.accuracy.LabeledDocument
 import org.tekfive.chalk.scenarios.accuracy.LabeledSample
 import org.tekfive.chalk.scenarios.accuracy.LeakMeasurement
@@ -69,6 +73,44 @@ class AnonymizationLeakScenarios : Scenario() {
         assertAtMost(DOCUMENT_UNLABELED_CEILING, replaced, "share of unlabeled text replaced", report)
     }
 
+    @Test
+    @NeedsModels
+    fun `redacting by every stage leaves little of the labeled samples`() {
+        val stages = arrayOf(recognizers(), model(SPACY), model(MEDICAL), model(GLINER))
+        val anonymizer = redacting("leak-all-stages", *stages)
+        val measurement = LeakMeasurement(anonymizer) { sample, template ->
+            sample.canBeRecognized(template) || ClassificationModel.entries.any { knows(it, template) }
+        }
+
+        val report = measurement.measure("leak-all-stages", samples)
+        report.write()
+
+        assertAtMost(ALL_STAGES_SAMPLE_LEAK_CEILING, report.leakRate, "leak rate", report)
+        val replaced = report.unlabeledReplacedShare
+        assertAtMost(ALL_STAGES_SAMPLE_UNLABELED_CEILING, replaced, "share of unlabeled text replaced", report)
+    }
+
+    @Test
+    @NeedsModels
+    fun `redacting whole documents by every stage leaves little of their people, dates, and contact details`() {
+        val anonymizer = redacting("leak-documents-all-stages", markings(), recognizers(), model(SPACY), model(GLINER))
+        val measurement = LeakMeasurement(anonymizer) { sample, template ->
+            sample.canBeRecognized(template) || knows(SPACY, template) || knows(GLINER, template)
+        }
+
+        val documents = documentNames.map { LabeledDocument.load(it) }
+        val report = measurement.measureDocuments("leak-documents-all-stages", documents)
+        report.write()
+
+        assertAtMost(ALL_STAGES_DOCUMENT_LEAK_CEILING, report.leakRate, "leak rate", report)
+        val replaced = report.unlabeledReplacedShare
+        assertAtMost(ALL_STAGES_DOCUMENT_UNLABELED_CEILING, replaced, "share of unlabeled text replaced", report)
+    }
+
+    private fun knows(model: ClassificationModel, template: DataTypeTemplate): Boolean {
+        return model.labels.any { it.template == template }
+    }
+
     private fun redacting(name: String, vararg stages: StageSpec): Anonymizer {
         val classifier = pipeline(name, *stages)
         val profile = AnonymizationProfile(everythingElse = Treatment(AnonymizationMethod.Redact()))
@@ -85,5 +127,9 @@ class AnonymizationLeakScenarios : Scenario() {
         const val SAMPLE_UNLABELED_CEILING = 0.05
         const val DOCUMENT_LEAK_CEILING = 0.15
         const val DOCUMENT_UNLABELED_CEILING = 0.03
+        const val ALL_STAGES_SAMPLE_LEAK_CEILING = 0.07
+        const val ALL_STAGES_SAMPLE_UNLABELED_CEILING = 0.08
+        const val ALL_STAGES_DOCUMENT_LEAK_CEILING = 0.06
+        const val ALL_STAGES_DOCUMENT_UNLABELED_CEILING = 0.04
     }
 }
