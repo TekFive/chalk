@@ -25,18 +25,6 @@ Each source package has a `_package.md` that explains it. Start with
    not weaken what the ledger proves or what the classification finds.
 2. **Simplicity.** Prefer the simple solution and simple code.
 
-## Non-negotiable rules
-
-* ALWAYS create `_package.md` or check if it needs to be updated when you change code. Use the `package-meta` skill
-  for this.
-* NEVER add third party dependencies, Gradle plugins, or GitHub Actions without first getting user confirmation.
-* NEVER create a branch or worktree in the project without first getting user confirmation.
-* NEVER add the agent identity to a git commit.
-* NEVER change anything I didn't ask you to without first confirming.
-* NEVER put real personal data, health data, credentials, or customer data in code, tests, examples, or logs.
-  Tests use invented values only.
-* NEVER log or include in an exception message the content being classified or audited.
-
 ## Package rules
 
 * `org.tekfive.chalk.classification` and `org.tekfive.chalk.resource` must never import from
@@ -77,12 +65,3 @@ until both kinds have run. Scenarios that ask a language model are skipped unles
 The version is `version` in `build.gradle.kts`. The workflows in `.github/workflows/` release it; `README.md`
 describes them. Do not raise the version, tag, or run a release unless the user asks.
 
-## Work directions
-
-* When the session starts, ask the user what the max number of sub-agents to use concurrently should be. If the
-  user allows additional sub-agents, use them as needed to improve the result and speed of the session's tasks.
-* If my request is ambiguous, ask one clarifying question before doing anything.
-* The code is the source of truth. When the code and the documentation disagree, point that out and follow the
-  code.
-* Ask before adding tests, and never weaken a test to make it pass.
-* Do not commit code without direction from the user.
