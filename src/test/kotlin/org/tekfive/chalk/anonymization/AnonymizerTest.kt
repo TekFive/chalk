@@ -65,9 +65,11 @@ class AnonymizerTest {
         vararg stages: StageDefinition,
         models: ModelProvider? = null,
         key: AnonymizationKey? = null,
+        synthetics: SyntheticValueSource? = null,
     ): Anonymizer {
         val definition = PipelineDefinition(UUID.randomUUID(), "Test", 5, 0.35, 0.4, stages.toList())
-        return Anonymizer(PipelineClassifier(definition, "digest-1", clock, models), profile, dataTypes, key)
+        val classifier = PipelineClassifier(definition, "digest-1", clock, models)
+        return Anonymizer(classifier, profile, dataTypes, key, synthetics)
     }
 
     private fun newKey(): AnonymizationKey {
@@ -233,6 +235,39 @@ class AnonymizerTest {
         assertEquals(first, second)
         assertEquals(listOf(true, true), first.values.map { Regex("[1-9][0-9]{8}").matches(it) })
         assertEquals(listOf(false, false), listOf(member == "536904399", member == first.getValue("other")))
+    }
+
+    @Test
+    fun `a source with one value to give serves the first original, and the next gets a pseudonym`() {
+        val profile = AnonymizationProfile(everythingElse = Treatment(AnonymizationMethod.Synthetic))
+        val oneName = SyntheticValueSource { "Alex Kim" }
+        val anonymizer = anonymizer(profile, recognizers(badgePattern), key = newKey(), synthetics = oneName)
+        val values = mapOf("first" to "Imani Okafor", "second" to "Priya Raman", "third" to "IMANI  OKAFOR")
+        val mapping = AnonymizationMapping()
+
+        val anonymized = anonymizer.anonymize(values, declared(person, values.keys), mapping = mapping).values()
+
+        assertEquals(listOf("Alex Kim", "Alex Kim"), listOf(anonymized["first"], anonymized["third"]))
+        assertEquals(true, Regex("Person-[0-9A-F]{8}").matches(anonymized.getValue("second")))
+        assertEquals("Imani Okafor met Priya Raman.", mapping.restore("Alex Kim met ${anonymized["second"]}."))
+    }
+
+    @Test
+    fun `a made-up value that is blank or is the original is turned down for a pseudonym`() {
+        val profile = AnonymizationProfile(everythingElse = Treatment(AnonymizationMethod.Synthetic))
+        val echo = SyntheticValueSource { request ->
+            if (request.shape.words == 2) {
+                "imani okafor"
+            } else {
+                "  "
+            }
+        }
+        val anonymizer = anonymizer(profile, recognizers(badgePattern), key = newKey(), synthetics = echo)
+        val values = mapOf("full" to "Imani Okafor", "given" to "Imani")
+
+        val anonymized = anonymizer.anonymize(values, declared(person, values.keys)).values()
+
+        assertEquals(listOf(true, true), anonymized.values.map { Regex("Person-[0-9A-F]{8}").matches(it) })
     }
 
     @Test

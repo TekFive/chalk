@@ -73,6 +73,14 @@ class AnonymizationMapping(private val recorder: AnonymizationRecorder? = null) 
         }
     }
 
+    /** True when [replacement] is already kept for an original other than the one with [standardForm]. */
+    @Synchronized
+    internal fun standsForAnother(replacement: String, standardForm: String, dataTypeId: UUID?): Boolean {
+        val known = values[replacement.lowercase()]
+            ?: return false
+        return known.standardForm != standardForm || known.dataTypeId != dataTypeId
+    }
+
     /** Puts the original back wherever one of the replacements appears in [text]. */
     fun restore(text: String): String {
         val restored = LinkedHashMap<UUID, Int>()

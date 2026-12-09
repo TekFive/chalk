@@ -38,19 +38,24 @@ class IncompleteExamination(val gaps: List<CoverageGap>) : RuntimeException(
  * An instance can be shared between threads.
  *
  * @throws IllegalArgumentException if the profile names a data type that is not among [dataTypes], or a method
- * that needs a [key] when none is given.
+ * that needs a key when none is given.
  */
 class Anonymizer(
     private val classifier: PipelineClassifier,
     private val profile: AnonymizationProfile,
     /** The data types as they are now defined. A profile's categories and a redaction's placeholder come from them. */
     dataTypes: List<DataType>,
-    /** Needed by the methods whose replacement must come out the same each time: a pseudonym and a moved date. */
+    /**
+     * Needed by the methods whose replacement must come out the same each time: a pseudonym, a synthetic value,
+     * and a moved date.
+     */
     key: AnonymizationKey? = null,
+    /** Makes the values of the synthetic method for the data types it chooses to, such as names. */
+    synthetics: SyntheticValueSource? = null,
     private val recorder: AnonymizationRecorder? = null,
 ) {
     private val dataTypesById = dataTypes.associateBy { it.id }
-    private val replacer = Replacer(dataTypesById, key)
+    private val replacer = Replacer(dataTypesById, key, synthetics)
     private val rewriter = PartRewriter(profile, dataTypesById, replacer)
     private val tables = TableAnonymizer(this, classifier, profile, replacer)
 
@@ -258,10 +263,11 @@ class Anonymizer(
             classifier: PipelineClassifier,
             profile: AnonymizationProfile,
             key: AnonymizationKey? = null,
+            synthetics: SyntheticValueSource? = null,
             recorder: AnonymizationRecorder? = null,
         ): Anonymizer {
             val dataTypes = db { DataType.findAll() }
-            return Anonymizer(classifier, profile, dataTypes, key, recorder)
+            return Anonymizer(classifier, profile, dataTypes, key, synthetics, recorder)
         }
     }
 }

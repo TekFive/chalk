@@ -8,7 +8,7 @@ import java.util.UUID
  * One way of hiding a value. A profile names a method for each data type.
  *
  * When several findings cover the same text, the method that leaves the least of the original is applied. From
- * the least left to the most: [Remove], [Redact], [Pseudonym], [Shift], [YearOnly], [Mask], [Keep].
+ * the least left to the most: [Remove], [Redact], [Pseudonym], [Synthetic], [Shift], [YearOnly], [Mask], [Keep].
  */
 sealed class AnonymizationMethod {
     /** Higher leaves less of the original. It decides between methods that apply to the same text. */
@@ -217,8 +217,97 @@ sealed class AnonymizationMethod {
         }
     }
 
+    /**
+     * Puts a made-up value that reads like a real one where the value was: a name for a name, a number in the
+     * same form for a number. The value comes from the application's [SyntheticValueSource] when it makes one
+     * for the data type, and otherwise from a range the library knows belongs to nobody. A data type neither
+     * makes values for gets a [Pseudonym].
+     *
+     * The same original gets the same made-up value every time, because the choice is made from the key and
+     * the original. Two originals can be given the same value by a source with few to choose from. A call with a
+     * mapping notices that and asks for another.
+     */
+    object Synthetic : AnonymizationMethod() {
+        override val strictness = 50
+        override val hidesEverything = true
+        override val needsKey = true
+        override val isRestorable = true
+
+        override fun replace(original: String, context: MethodContext): String {
+            val key = checkNotNull(context.key) { "A synthetic value needs an anonymization key." }
+            val dataTypeId = context.dataTypeId
+            if (dataTypeId != null) {
+                val standardForm = context.standardFormOf(original)
+                val shape = shapeOf(original)
+                for (attempt in 0..<syntheticAttempts()) {
+                    val seed = key.number(SYNTHETIC_PURPOSE, listOf(dataTypeId.toString(), standardForm, "$attempt"))
+                    val request = context.requestFor(dataTypeId, seed, attempt, shape)
+                    var made = context.source?.generate(request)
+                    if (made == null) {
+                        made = ReservedValues.generate(request)
+                    }
+                    // Nothing makes values for this data type, so asking again would change nothing.
+                    if (made == null) {
+                        break
+                    }
+                    if (context.accepts(made, original)) {
+                        return made
+                    }
+                }
+            }
+            return Pseudonym().replace(original, context)
+        }
+
+        override fun leaves(type: ValueType): Boolean {
+            return type == ValueType.TEXT || type == ValueType.NUMBER
+        }
+
+        private fun shapeOf(original: String): ValueShape {
+            val pattern = StringBuilder(original.length)
+            for (character in original) {
+                pattern.append(
+                    when {
+                        character.isLetter() -> 'a'
+                        character.isDigit() -> '9'
+                        else -> character
+                    },
+                )
+            }
+            val words = original.trim().split(WORD_BREAK).count { it.isNotEmpty() }
+            return ValueShape(original.length, words, caseOf(original), pattern.toString())
+        }
+
+        private fun caseOf(original: String): LetterCase {
+            val letters = original.filter { it.isLetter() }
+            if (letters.isEmpty()) {
+                return LetterCase.NONE
+            }
+            if (letters.all { it.isUpperCase() }) {
+                return LetterCase.UPPER
+            }
+            if (letters.all { it.isLowerCase() }) {
+                return LetterCase.LOWER
+            }
+            val words = original.trim().split(WORD_BREAK).filter { word -> word.any { it.isLetter() } }
+            val isTitle = words.all { word -> word.first { it.isLetter() }.isUpperCase() }
+            if (isTitle) {
+                return LetterCase.TITLE
+            }
+            return LetterCase.MIXED
+        }
+    }
+
     internal companion object {
         const val MASK_CHARACTER = '*'
+        const val SYNTHETIC_PURPOSE = "synthetic"
+        val WORD_BREAK = Regex("\\s+")
+
+        val syntheticAttempts = Ack.int(
+            "ANONYMIZATION_SYNTHETIC_ATTEMPTS",
+            5,
+            min = 1,
+            description = "Times a synthetic value is asked for before the original is given a pseudonym instead.",
+        )
         const val UNNAMED_PLACEHOLDER = "[REDACTED]"
         const val UNNAMED_PREFIX = "Value"
         const val SHIFT_PURPOSE = "shift"
@@ -248,7 +337,39 @@ internal class MethodContext(
     val key: AnonymizationKey? = null,
     /** What the application says the content belongs to, such as one person or one document. */
     val scope: String? = null,
+    val source: SyntheticValueSource? = null,
+    val mapping: AnonymizationMapping? = null,
 ) {
+    fun requestFor(dataTypeId: UUID, seed: Long, attempt: Int, shape: ValueShape): SyntheticRequest {
+        return SyntheticRequest(
+            dataTypeId = dataTypeId,
+            dataTypeName = dataType?.name,
+            template = dataType?.template,
+            category = dataType?.category,
+            seed = seed,
+            attempt = attempt,
+            shape = shape,
+            type = type,
+        )
+    }
+
+    /**
+     * Whether [made] can stand for [original]: it says something, is not the original, is digits where a number
+     * is needed, and does not already stand for another original in the call's mapping.
+     */
+    fun accepts(made: String, original: String): Boolean {
+        if (made.isBlank() || standardFormOf(made) == standardFormOf(original)) {
+            return false
+        }
+        if (type == ValueType.NUMBER && !made.all { it.isDigit() }) {
+            return false
+        }
+        if (mapping == null) {
+            return true
+        }
+        return !mapping.standsForAnother(made, standardFormOf(original), dataTypeId)
+    }
+
     /**
      * What a value becomes when a method cannot read it: a placeholder, or nothing when the value must stay
      * something a placeholder is not.

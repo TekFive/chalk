@@ -22,6 +22,7 @@ internal class Call(val mapping: AnonymizationMapping?) {
 internal class Replacer(
     private val dataTypesById: Map<UUID, DataType>,
     private val key: AnonymizationKey?,
+    private val source: SyntheticValueSource?,
 ) {
     fun dataTypeOf(dataTypeId: UUID): DataType? {
         return dataTypesById[dataTypeId]
@@ -36,7 +37,8 @@ internal class Replacer(
         call: Call,
         scope: String?,
     ): String? {
-        val context = MethodContext(dataTypeId, dataTypesById[dataTypeId], type, key, scope)
+        val dataType = dataTypesById[dataTypeId]
+        val context = MethodContext(dataTypeId, dataType, type, key, scope, source, call.mapping)
         val replaced = method.replace(original, context)
         call.count(dataTypeId)
 

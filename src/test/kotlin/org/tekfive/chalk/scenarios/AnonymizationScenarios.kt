@@ -14,6 +14,7 @@ import org.tekfive.chalk.anonymization.AnonymizationRecorder
 import org.tekfive.chalk.anonymization.AnonymizationSummary
 import org.tekfive.chalk.anonymization.Anonymizer
 import org.tekfive.chalk.anonymization.RestoreSummary
+import org.tekfive.chalk.anonymization.SyntheticValueSource
 import org.tekfive.chalk.anonymization.ColumnAction
 import org.tekfive.chalk.anonymization.Treatment
 import org.tekfive.chalk.anonymization.ValueType
@@ -265,7 +266,7 @@ class AnonymizationScenarios : Scenario() {
         val notes = pipeline("Notes", recognizers(DataTypeTemplate.US_SSN, DataTypeTemplate.EMAIL_ADDRESS))
         val profile = AnonymizationProfile(everythingElse = Treatment(AnonymizationMethod.Pseudonym()))
         val recorder = Recorded()
-        val anonymizer = db.transaction { Anonymizer.load(notes, profile, newKey(), recorder) }
+        val anonymizer = db.transaction { Anonymizer.load(notes, profile, newKey(), recorder = recorder) }
         val mapping = AnonymizationMapping(recorder)
 
         val first = anonymizer.anonymize(
@@ -348,6 +349,48 @@ class AnonymizationScenarios : Scenario() {
         assertEquals(ColumnAction.REPLACE_EVERY_CELL, plan.columns.single { it.name == "visit_date" }.action)
         assertEquals(listOf(7L, 21L), listOf(daysBetween(dates[0], dates[2]), daysBetween(dates[1], dates[3])))
         assertEquals(emptyList<LocalDate>(), dates.filter { it == LocalDate.parse("2027-03-12") })
+    }
+
+    @Test
+    fun `names come from the application's source, identifiers from ranges that belong to nobody, and all restore`() {
+        val intake = pipeline("Intake", recognizers(*IN_A_RECORD, DataTypeTemplate.PERSON))
+        val profile = AnonymizationProfile(everythingElse = Treatment(AnonymizationMethod.Synthetic))
+        val madeUpNames = listOf("Alex Kim", "Dana Brooks", "Jordan Reyes", "Morgan Patel")
+        val names = SyntheticValueSource { request ->
+            if (request.template == DataTypeTemplate.PERSON) {
+                madeUpNames[(request.seed % madeUpNames.size).toInt()]
+            } else {
+                null
+            }
+        }
+        val anonymizer = db.transaction { Anonymizer.load(intake, profile, newKey(), names) }
+        val mapping = AnonymizationMapping()
+        val record = mapOf(
+            "patient.name" to "Imani Okafor",
+            "patient.ssn" to "536-90-4399",
+            "patient.phone" to "(206) 555-0142",
+            "patient.email" to "i.okafor@clinic.example.test",
+        )
+
+        val sent = anonymizer.anonymize(record, mapping = mapping).values()
+        val again = anonymizer.anonymize(record).values()
+
+        assertEquals(sent, again)
+        assertEquals(
+            listOf(true, true, true, true),
+            listOf(
+                sent.getValue("patient.name") in madeUpNames,
+                Regex("9[0-9]{2}-[1-4][0-9]-[0-9]{4}").matches(sent.getValue("patient.ssn")),
+                Regex("\\([2-9][0-9]{2}\\) 555-01[0-9]{2}").matches(sent.getValue("patient.phone")),
+                Regex("user-[0-9a-f]{8}@example\\.com").matches(sent.getValue("patient.email")),
+            ),
+        )
+        val reply = "Call ${sent.getValue("patient.name")} on ${sent.getValue("patient.phone")} about " +
+            "${sent.getValue("patient.ssn")}, or write to ${sent.getValue("patient.email")}."
+        assertEquals(
+            "Call Imani Okafor on (206) 555-0142 about 536-90-4399, or write to i.okafor@clinic.example.test.",
+            mapping.restore(reply),
+        )
     }
 
     private fun daysBetween(first: LocalDate, second: LocalDate): Long {

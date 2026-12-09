@@ -35,6 +35,8 @@ of a document, a value is replaced inside a sentence and the words around it sta
 | `AnonymizationKey` (AnonymizationKey.kt) | Derives a pseudonym's token and a date's move from the application's key. |
 | `AnonymizationMapping`, `MappedValue`, `StoredMapping` (AnonymizationMapping.kt) | The originals behind restorable replacements, restoring them in other text, and an encrypted copy for storage. |
 | `AnonymizationRecorder`, `AnonymizationSummary`, `RestoreSummary` (AnonymizationRecorder.kt) | Where an application receives a count of what each call replaced or restored. |
+| `SyntheticValueSource`, `SyntheticRequest`, `ValueShape`, `LetterCase` (SyntheticValueSource.kt) | The interface an application implements to supply made-up values such as names, and what it is told about each original. |
+| `ReservedValues` (ReservedValues.kt) | Made-up identifiers from ranges that belong to nobody. |
 | `Replacer`, `Call` (Replacer.kt) | Applies a method to one value, counts it, and adds it to the call's mapping. |
 | `DateText` (DateText.kt) | Reads a date in the form it was written and writes one back the same way. |
 | `AnonymizationProfile`, `Treatment`, `GapAction` (AnonymizationProfile.kt) | Which method each data type gets, and what happens to a part with a gap. |
@@ -53,6 +55,7 @@ of a document, a value is replaced inside a sentence and the words around it sta
 | `Remove` | Nothing. The field is absent from the result. Whole values only. | `ssn` is no longer a field | no |
 | `Redact` | A placeholder that names the data type, or one the application chose. | `[US SSN]` | no |
 | `Pseudonym` | A token that is the same for the same value and different for different ones. | `Person-7F3A9C21` | yes |
+| `Synthetic` | A made-up value that reads like a real one. | `Imani Okafor` becomes `Dana Brooks` | yes |
 | `Shift` | A date moved by a hidden number of days, in the form it was written. | `03/12/2027` becomes `02/27/2027` | no |
 | `YearOnly` | The year of a date. | `03/14/1984` becomes `1984` | no |
 | `Mask` | The first or last few letters and digits, with the rest shown as `*`. | `****-****-****-1234`, `981**` | no |
@@ -64,7 +67,7 @@ text.
 - `Shift` and `YearOnly` redact a value they cannot read as a date. Dates are read in ISO form, as numbers with
   slashes or hyphens, and with the month written out in English. A date such as `03/04/2027` is read month first
   unless the method is told otherwise.
-- `Pseudonym` and `Shift` need a key and fail when the anonymizer is made without one.
+- `Pseudonym`, `Synthetic`, and `Shift` need a key and fail when the anonymizer is made without one.
 
 ### One key, the same replacement every time
 
@@ -87,9 +90,48 @@ flowchart LR
   days, so the time between two events of one person stays true. A table plan names the column that holds each
   row's scope.
 
+### Synthetic values
+
+```mermaid
+flowchart TD
+    A[A value to replace] --> B{Does the application's source make one?}
+    B -- yes --> D{Is it accepted?}
+    B -- no --> C{Does the library have a reserved range for the data type?}
+    C -- yes --> D
+    C -- no --> F[Pseudonym]
+    D -- yes --> E[Use it]
+    D -- no, attempts left --> B
+    D -- no, none left --> F
+```
+
+- **The application supplies names.** The library ships no list of names and adds no dependency for them. An
+  application implements `SyntheticValueSource` and passes it to the anonymizer.
+- **A source never sees an original.** It is given the data type, a seed derived from the key and the original,
+  the attempt number, and the original's shape: its length, word count, letter case, and a pattern such as
+  `999-99-9999`. The same original gives the same seed every time, so a source that chooses by the seed gives one
+  person the same name everywhere.
+- **A value is turned down** when it is blank, equal to the original, not digits where a number is needed, or
+  already standing for another original in the call's mapping. The source is asked again, up to
+  `ANONYMIZATION_SYNTHETIC_ATTEMPTS` times, and then the original gets a pseudonym.
+- **Identifiers come from reserved ranges.** A made-up value can belong to a real person by chance. That is
+  accepted for a name and not for an identifier, so the library makes these itself:
+
+| Data type | Where the values come from |
+| --- | --- |
+| US Social Security number | Area 900 to 999, which is never issued, with a group from 10 to 49, which is not a tax ID number either. |
+| Phone number | 555-0100 to 555-0199, kept for made-up numbers in every North American area code. |
+| Email address, URL | `example.com`, reserved for examples. |
+| IP address | The three networks reserved for documentation. |
+
+  A source that returns a value for one of these data types is used first, so a source should return null for
+  them.
+- Without a mapping, nothing remembers which made-up values were given out, so two originals can get the same
+  one from a source with few to choose from.
+
 ### Restoring
 
-`AnonymizationMapping` holds the original of each replacement that stands for one value: a pseudonym. The
+`AnonymizationMapping` holds the original of each replacement that stands for one value: a pseudonym or a
+synthetic value. The
 application creates one, hands it to the calls whose results it will want to turn back, and decides how long to
 keep it.
 
@@ -232,11 +274,13 @@ Text is never passed through unexamined.
 | --- | --- | --- |
 | `ANONYMIZATION_BATCH_PARTS` | 500 | Parts of content, or cells of a table, examined together. |
 | `ANONYMIZATION_PSEUDONYM_CHARACTERS` | 8 | Hexadecimal characters in a pseudonym's token. |
+| `ANONYMIZATION_SYNTHETIC_ATTEMPTS` | 5 | Times a synthetic value is asked for before the original gets a pseudonym. |
 | `ANONYMIZATION_COLUMN_WHOLE_PERCENT` | 50 | Percent of a column's examined cells a data type must be the whole value of for the column to be treated as that data type in every row. |
 
 ## TODO
 
-- Synthetic values from a source the application supplies.
+- Made-up card numbers and other identifiers with check digits. No range is set aside for them, so they are
+  masked or given a pseudonym for now.
 - A recorder that writes summaries to the audit ledger, for applications that use it.
 - Bands for numbers such as ages.
 - An optional second examination of the result that fails when anything is still found.
