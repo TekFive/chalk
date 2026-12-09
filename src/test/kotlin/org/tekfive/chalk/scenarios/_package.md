@@ -1,7 +1,7 @@
 # org.tekfive.chalk.scenarios
 
-This package is test code and ships nothing. Its tests run whole scenarios against classification and the audit
-ledger together. A scenario does what an application would do, from content coming in to an officer searching the
+This package is test code and ships nothing. Its tests run whole scenarios against classification, anonymization,
+and the audit ledger together. A scenario does what an application would do, from content coming in to an officer searching the
 history, and checks what the library answers. It also measures how much of the sensitive data in labeled samples
 the classification pipelines find.
 
@@ -44,6 +44,7 @@ records, finds, keeps, and removes what it should.
 | `DocumentScenarios` | A document's own marking decides its level and who may receive it. |
 | `FoundValueScenarios` | A note and a paged document found by a number inside their text, and a corrected note. |
 | `RecognizerScenarios` | Field names and numbers that are easy to misread, each with the exact data types expected. |
+| `AnonymizationScenarios` | A record, a note, and a paged document with the data a pipeline finds in them hidden by a profile. |
 | `ClassificationAccuracyScenarios` | Recognizers, each model, and all stages together over the labeled samples. |
 | `DocumentAccuracyScenarios` | A markings stage, recognizers, and models over the labeled documents. |
 | `AccuracyMeasurementScenarios` | The measurement itself counts found, missed, and wrong correctly. |
