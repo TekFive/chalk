@@ -30,6 +30,7 @@ dependencies {
     api("com.github.TekFive:keep:v1.1.4")
 
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
+    testImplementation("org.testcontainers:testcontainers-postgresql:2.0.5")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.10.2")
     testRuntimeOnly("org.postgresql:postgresql:42.7.14")
 }
@@ -41,12 +42,10 @@ configurations.configureEach {
 
 tasks.test {
     useJUnitPlatform()
-    // The tests run the model worker's Python files, which Gradle does not otherwise know they read.
-    inputs.dir("src/main/python")
-    // The PostgreSQL tests run only when a test database is named, and their result depends on that database.
-    val postgresEnabled = providers.environmentVariable("CHALK_TEST_JDBC_URL").isPresent
-    inputs.property("postgresIntegrationEnabled", postgresEnabled)
-    outputs.upToDateWhen { !postgresEnabled }
+    // The scenarios start a database in Docker and the tests run the model worker's Python files. Gradle sees
+    // neither, so a passing run is never reused.
+    outputs.upToDateWhen { false }
+    outputs.doNotCacheIf("Starts a PostgreSQL container") { true }
 }
 
 publishing {

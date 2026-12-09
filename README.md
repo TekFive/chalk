@@ -42,6 +42,7 @@ The model worker has its own guide: [`src/main/python/README.md`](src/main/pytho
 - Kotlin 2.x
 - PostgreSQL, with the `citext` extension available
 - Python 3.10+ only if a pipeline uses a language model
+- Docker to run the tests
 
 ## Installation
 
@@ -87,7 +88,12 @@ Each is declared, with its default and description, in the class that uses it.
 python3 -B -m unittest discover --start-directory src/test/python
 ```
 
-The tests that need PostgreSQL are skipped unless a test database is named:
+Docker must be running. The scenario tests in `src/test/kotlin/org/tekfive/chalk/scenarios` wire classification
+and the ledger together the way an application would, and start their own PostgreSQL 17 container with
+Testcontainers. Their [guide](src/test/kotlin/org/tekfive/chalk/scenarios/_package.md) describes the harness, the
+labeled samples, and the accuracy reports written to `build/reports/accuracy`.
+
+The other tests that need PostgreSQL are skipped unless a test database is named:
 
 ```bash
 export CHALK_TEST_JDBC_URL=jdbc:postgresql://localhost:5432/postgres
@@ -100,6 +106,10 @@ Use a throwaway PostgreSQL 17 database. Each test creates a schema of its own, w
 and drops it afterward. The model worker's tests replace the model libraries, so they need `python3` and nothing
 installed.
 
+Scenarios that ask a language model are skipped unless `CLASSIFICATION_MODEL_PYTHON_EXECUTABLE` names a Python
+interpreter with the worker's packages and models. [`src/main/python/README.md`](src/main/python/README.md) says
+how to install them.
+
 ## Releases
 
 The release version is `version` in `build.gradle.kts`, written without a `v`.
@@ -107,7 +117,7 @@ The release version is `version` in `build.gradle.kts`, written without a `v`.
 | Workflow | What it does |
 | --- | --- |
 | `release-and-publish` | Runs `release`, then `publish`. This is the one to run for a normal release. |
-| `release` | Runs every test against a PostgreSQL service, creates the tag and GitHub release `v<version>`, and waits for JitPack to build it. Running it again for the same version replaces that release and tag. |
+| `release` | Runs the tests, except the scenarios that need language models, creates the tag and GitHub release `v<version>`, and waits for JitPack to build it. Running it again for the same version replaces that release and tag. |
 | `publish` | Publishes the jar and its sources to this repository's GitHub Packages registry. A published version cannot be replaced, so raise the version first. |
 
 To release: raise `version`, commit and push, then run `release-and-publish` from the Actions tab.

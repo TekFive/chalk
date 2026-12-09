@@ -1,0 +1,18 @@
+# A filled-in payment enrollment form, read as its form fields. It carries a company's bank details and the
+# people to call, and no handling marking. Every company, person, and number is made up.
+LABELS ::
+DOCUMENT_HEADER p1.header@1 :: ACH VENDOR/MISCELLANEOUS PAYMENT ENROLLMENT FORM
+# A payee can be a person, so a payee's name may be reported as one.
+FIELD payee.name@1 :: [[?PERSON|Northgate Analytics LLC]]
+FIELD payee.taxpayer_id_number@1 :: 52-1234567
+FIELD payee.contact_person@1 :: [[PERSON|Dana Whitfield]]
+FIELD payee.telephone@1 :: [[PHONE_NUMBER|(757) 555-0102]]
+FIELD payee.address@1 :: [[LOCATION|2210 Harbor View Drive, Suite 400, Norfolk, VA 23510]]
+FIELD payee.unique_entity_id@1 :: J7K2L9M4N6P1
+FIELD payee.cage_code@1 :: 7XK42
+FIELD bank.name@1 :: Tidewater Community Bank
+FIELD bank.routing_transit_number@1 :: [[ABA_ROUTING_NUMBER|123456780]]
+FIELD bank.depositor_account_number@1 :: [[US_BANK_NUMBER/ACCOUNT_NUMBER|004417720936]]
+FIELD bank.account_type@1 :: Checking
+FIELD bank.ach_coordinator@1 :: [[PERSON|Thomas Brandt]]
+FIELD bank.telephone@1 :: [[PHONE_NUMBER|757-555-0190]]

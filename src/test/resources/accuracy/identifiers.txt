@@ -1,0 +1,95 @@
+# Identifiers of people, providers, accounts, and devices, as named fields and inside sentences.
+# Every value is made up. Numbers that carry a check digit have a valid one.
+
+FIELD patient.ssn :: [[US_SSN|536-90-4399]]
+FIELD patient.social_security_number :: [[US_SSN|212 55 0198]]
+FIELD subscriber.ssn :: [[US_SSN|449871265]]
+TEXT note :: Verified identity with SSN [[US_SSN|671-22-9043]] and a photo ID at the front desk.
+TEXT note :: The applicant wrote her social security number as [[US_SSN|318 44 7702]] on the intake form.
+TEXT message :: Please update my record, my social is [[US_SSN|402-18-6635]] and I moved [[DATE_TIME|last month]].
+TEXT message :: Guarantor ([[US_SSN|259-71-3380]]) will be responsible for the balance.
+
+FIELD taxpayer.itin :: [[US_ITIN|912-70-1234]]
+TEXT note :: He has no SSN and files taxes under ITIN [[US_ITIN|945-82-6017]].
+
+FIELD provider.npi :: [[US_NPI|1234567893]]
+TEXT note :: Referred by the cardiology group, NPI [[US_NPI|1245319599]], for a [[MEDICAL_DIAGNOSTIC_PROCEDURE|stress test]].
+TEXT claim :: Rendering provider NPI: [[US_NPI|1234567893]]. Billing provider NPI: [[US_NPI|1245319599]].
+
+FIELD beneficiary.mbi :: [[US_MBI|1EG4-TE5-MK73]]
+TEXT note :: Medicare card on file. MBI [[US_MBI|2FH7KM3RD45]], Part B effective [[DATE_TIME|this year]].
+
+FIELD traveler.passport_number :: [[US_PASSPORT|543218876]]
+TEXT note :: She presented [[?LOCATION|US]] passport [[US_PASSPORT|A12345678]] as her second form of identification.
+
+FIELD driver.license_number :: [[US_DRIVER_LICENSE/CERTIFICATE_LICENSE_NUMBER|D4429187]]
+TEXT note :: [[LOCATION|California]] driver's license [[US_DRIVER_LICENSE|F8820143]] was scanned at check-in.
+
+FIELD payment.card_number :: [[CREDIT_CARD|4111 1111 1111 1111]]
+FIELD payment.cc :: [[CREDIT_CARD|5555555555554444]]
+TEXT message :: You can charge the copay to my Visa, [[CREDIT_CARD|4111-1111-1111-1111]], it expires [[DATE_TIME|next spring]].
+TEXT message :: The Amex on file is [[CREDIT_CARD|3782 822463 10005]].
+
+FIELD refund.iban :: [[IBAN_CODE|GB82 WEST 1234 5698 7654 32]]
+TEXT message :: Please wire the refund to IBAN [[IBAN_CODE|DE89370400440532013000]] by [[DATE_TIME|Friday]].
+
+FIELD bank.routing_number :: [[ABA_ROUTING_NUMBER|123456780]]
+FIELD bank.account_number :: [[US_BANK_NUMBER/ACCOUNT_NUMBER|004417720936]]
+TEXT message :: For the direct deposit use routing number [[ABA_ROUTING_NUMBER|123456780]] and checking account [[US_BANK_NUMBER/ACCOUNT_NUMBER|004417720936]].
+
+FIELD billing.account_number :: [[ACCOUNT_NUMBER/US_BANK_NUMBER|88140027]]
+TEXT statement :: Your patient account number is [[ACCOUNT_NUMBER/US_BANK_NUMBER|88140027]]. Bring this statement to your visit.
+
+FIELD patient.mrn :: [[MEDICAL_RECORD_NUMBER|00482913]]
+FIELD encounter.medical_record_number :: [[MEDICAL_RECORD_NUMBER|MR-7741902]]
+TEXT note :: Chart reviewed for MRN [[MEDICAL_RECORD_NUMBER|00482913]] before the visit.
+TEXT note :: Pt transferred from the east campus (MRN: [[MEDICAL_RECORD_NUMBER|5530182]]).
+
+FIELD coverage.member_id :: [[HEALTH_PLAN_MEMBER_ID|XJK449218730]]
+TEXT note :: Insurance verified. Member ID [[HEALTH_PLAN_MEMBER_ID|XJK449218730]], group 40021.
+
+FIELD prescriber.dea_number :: [[MEDICAL_LICENSE|AB1234563]]
+TEXT note :: Prescription written under DEA number [[MEDICAL_LICENSE|AB1234563]].
+
+FIELD patient.phone :: [[PHONE_NUMBER|(415) 555-0142]]
+FIELD contact.mobile :: [[PHONE_NUMBER|212-555-0187]]
+FIELD clinic.fax :: [[PHONE_NUMBER|617.555.0123]]
+TEXT message :: Call me back at [[PHONE_NUMBER|(415) 555-0142]] [[?DATE_TIME|after three]], or text [[PHONE_NUMBER|+1 212 555 0187]].
+TEXT note :: Left a voicemail for the daughter at [[PHONE_NUMBER|503-555-0164]].
+
+FIELD patient.email :: [[EMAIL_ADDRESS|m.okafor@example.test]]
+TEXT message :: Send the results to [[EMAIL_ADDRESS|dana.whitfield@clinic.example]] and copy [[EMAIL_ADDRESS|records@clinic.example]].
+
+FIELD session.ip_address :: [[IP_ADDRESS|192.0.2.44]]
+TEXT log :: Login from [[IP_ADDRESS|198.51.100.23]] rejected after three attempts.
+TEXT log :: Device registered with address [[IP_ADDRESS|2001:db8::8a2e:370:7334]] on the guest network.
+FIELD device.mac_address :: [[MAC_ADDRESS|00:1B:44:11:3A:B7]]
+TEXT log :: Infusion pump with MAC [[MAC_ADDRESS|00-1B-44-11-3A-B7]] dropped off the network at [[DATE_TIME|02:14]].
+
+FIELD portal.url :: [[URL|https://portal.example.org/records/1182]]
+TEXT message :: Your summary is ready at [[URL|https://portal.example.org/visits/2027/summary?id=4471]].
+
+FIELD donation.wallet_address :: [[CRYPTO|1BoatSLRHtKNngkdXEeobR76b53LETtpyT]]
+
+FIELD vehicle.vin :: [[VEHICLE_IDENTIFIER|1HGCM82633A004352]]
+TEXT note :: Ambulance unit VIN [[VEHICLE_IDENTIFIER|1HGCM82633A004352]] was out of service [[?DATE_TIME|that night]].
+
+FIELD device.serial_number :: [[DEVICE_SERIAL_NUMBER|SN-88213-A4]]
+TEXT note :: Pacemaker implanted, serial number [[DEVICE_SERIAL_NUMBER|PJK3301982H]].
+FIELD device.udi_di :: [[DEVICE_UDI_DI|00844588003288]]
+TEXT note :: Device label reads [[DEVICE_UDI_DI|(01)00844588003288]][[DEVICE_UDI_PI|(17)271231(10)A213B1(21)4471]].
+
+FIELD study.subject_id :: [[CLINICAL_TRIAL_SUBJECT_ID|104-0027]]
+TEXT note :: Enrolled in the [[?MEDICAL_DISEASE_DISORDER|hypertension]] study as subject ID [[CLINICAL_TRIAL_SUBJECT_ID|104-0027]].
+
+FIELD nurse.license_number :: [[CERTIFICATE_LICENSE_NUMBER|RN-448812]]
+
+FIELD patient.nhs_number :: [[UK_NHS|943 476 5919]]
+TEXT note :: Visiting from the [[LOCATION|UK]], NHS number [[UK_NHS|401 023 2137]].
+
+FIELD patient.id :: [[PATIENT_IDENTIFIER|P-200417]]
+FIELD contacts[0].faxNumber :: [[PHONE_NUMBER|(312) 555-0177]]
+TEXT note :: Fax the referral to [[PHONE_NUMBER|312.555.0177]] before the visit.
+FIELD guarantor.homeEmailAddress :: [[EMAIL_ADDRESS|j.alvarez@example.test]]
+TEXT note :: Savings account no. [[US_BANK_NUMBER/ACCOUNT_NUMBER|7700218843]] is used for the [[?DATE_TIME|monthly]] draft.
+TEXT note :: The insulin pump, serial no. [[DEVICE_SERIAL_NUMBER|NG4471205K]], was replaced under warranty.

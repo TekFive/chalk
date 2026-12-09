@@ -1,0 +1,10 @@
+# Section L of a solicitation. It tells offerors how to mark their own documents and quotes the markings, and it
+# is not marked itself, so it states no label. Every person and number is made up.
+LABELS ::
+DOCUMENT_HEADER p1.header@1 :: Solicitation W91QZX-27-R-0042 - Section L
+DOCUMENT_OPENING p1.title@1 :: SECTION L - INSTRUCTIONS, CONDITIONS, AND NOTICES TO OFFERORS
+DOCUMENT_BODY p1.marking@1 :: L.4 Offerors shall mark each page of the cost volume that contains proprietary data with the legend "Use or disclosure of data contained on this sheet is subject to the restriction on the title page of this proposal."
+DOCUMENT_BODY p1.cui@1 :: L.5 The Contractor shall protect CUI in accordance with DFARS 252.204-7012. Documents containing controlled technical information shall be marked CUI//SP-CTI at the top and bottom of each page.
+DOCUMENT_BODY p1.questions@1 :: L.7 Questions are due by [[DATE_TIME|2:00 PM Eastern]] on [[DATE_TIME|14 May 2027]] to the Contract Specialist, [[PERSON|Renee Abbott]], at [[EMAIL_ADDRESS|renee.abbott@agency.example]].
+DOCUMENT_BODY p1.pages@1 :: L.9 The technical volume shall not exceed 40 pages. Resumes are limited to 2 pages each and shall not include Social Security numbers or dates of birth.
+DOCUMENT_FOOTER p1.footer@1 :: Page 61 of 148

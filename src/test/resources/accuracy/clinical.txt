@@ -1,0 +1,58 @@
+# Clinical notes and messages. People, places, and dates need a language model. Codes, lab values, and the
+# sensitive categories have recognizers. Every person, place, and value is made up.
+
+TEXT note :: [[PERSON|Maria Okafor]] is a [[AGE|67-year-old]] [[?GENDER_IDENTITY|woman]] seen on [[DATE_TIME|March 3, 2027]] for follow-up of [[MEDICAL_DISEASE_DISORDER|type 2 diabetes]].
+TEXT note :: She takes [[MEDICAL_MEDICATION|metformin]] [[MEDICAL_DOSAGE|500 mg twice daily]] and [[MEDICAL_MEDICATION|lisinopril]] [[MEDICAL_DOSAGE|10 mg]] each morning.
+TEXT note :: [[LAB_RESULT/MEDICAL_DIAGNOSTIC_PROCEDURE|HbA1c 8.2%]] [[DATE_TIME|today]], up from [[LAB_RESULT/MEDICAL_DIAGNOSTIC_PROCEDURE|HbA1c 7.4%]] in [[DATE_TIME|the fall]]. [[LAB_RESULT/MEDICAL_DIAGNOSTIC_PROCEDURE|Creatinine 1.1 mg/dL]].
+TEXT note :: [[PERSON|Daniel Reyes]], [[AGE|age 54]], presents with [[MEDICAL_SIGN_SYMPTOM/MEDICAL_DISEASE_DISORDER|chest pain]] and [[MEDICAL_SIGN_SYMPTOM/MEDICAL_DISEASE_DISORDER|shortness of breath]] since [[DATE_TIME|yesterday evening]].
+TEXT note :: [[MEDICAL_DIAGNOSTIC_PROCEDURE|ECG]] showed no acute changes. A [[MEDICAL_DIAGNOSTIC_PROCEDURE|chest X-ray]] was ordered.
+TEXT note :: Seen by Dr. [[PERSON|Priya Raman]] at the clinic in [[LOCATION|Dayton, Ohio]] on [[DATE_TIME|01/12/2027]].
+TEXT note :: The patient lives at [[LOCATION|4410 Larkspur Road, Fairview, Oregon 97024]] with her husband, [[PERSON|Thomas Okafor]].
+TEXT note :: Date of birth [[DATE_TIME|04/17/1959]]. Next appointment [[DATE_TIME|June 9, 2027]] at [[DATE_TIME|2:30 PM]].
+TEXT note :: [[PERSON|Elena Kowalski]] underwent a [[MEDICAL_THERAPEUTIC_PROCEDURE|laparoscopic cholecystectomy]] on [[DATE_TIME|February 11, 2027]] without complication.
+TEXT note :: History of [[MEDICAL_DISEASE_DISORDER|hypertension]], [[MEDICAL_DISEASE_DISORDER|asthma]], and [[MEDICAL_DISEASE_DISORDER|chronic kidney disease]].
+TEXT note :: Started [[MEDICAL_MEDICATION|atorvastatin]] [[MEDICAL_DOSAGE|20 mg nightly]] for [[MEDICAL_DISEASE_DISORDER|hyperlipidemia]]. [[LAB_RESULT/MEDICAL_DIAGNOSTIC_PROCEDURE|LDL 162 mg/dL]].
+TEXT note :: Mother had [[MEDICAL_DISEASE_DISORDER|breast cancer]] at 48. Father died of a [[MEDICAL_DISEASE_DISORDER|stroke]].
+TEXT note :: [[PERSON|James Whitaker]] reports [[MEDICAL_SIGN_SYMPTOM/MEDICAL_DISEASE_DISORDER|nausea]], [[MEDICAL_SIGN_SYMPTOM/MEDICAL_DISEASE_DISORDER|fatigue]], and a [[MEDICAL_SIGN_SYMPTOM/MEDICAL_DISEASE_DISORDER|dry cough]] for [[?DATE_TIME|three days]].
+TEXT message :: Hi, this is [[PERSON|Aisha Grant]]. I need to move my appointment from [[DATE_TIME|Tuesday]] to [[DATE_TIME|Thursday]] if possible.
+TEXT message :: My father, [[PERSON|Robert Lindqvist]], was discharged from the hospital in [[LOCATION|Tacoma]] [[DATE_TIME|last week]].
+
+TEXT claim :: Dx [[ICD_10_CM_CODE|E11.9]], [[ICD_10_CM_CODE|I10]]. Office visit [[CPT_HCPCS_CODE|99213]].
+TEXT claim :: Diagnosis codes: [[ICD_10_CM_CODE|J45.909]] and [[ICD_10_CM_CODE|M54.5]]. Procedure code [[CPT_HCPCS_CODE|J1100]].
+FIELD claim.diagnosis_code :: [[ICD_10_CM_CODE/MEDICAL_DISEASE_DISORDER|E11.65]]
+FIELD claim.cpt_code :: [[CPT_HCPCS_CODE|99214]]
+FIELD procedure.icd_10_pcs_code :: [[ICD_10_PCS_CODE/MEDICAL_THERAPEUTIC_PROCEDURE|0DTJ4ZZ]]
+TEXT claim :: Principal procedure (ICD-10-PCS): [[ICD_10_PCS_CODE|0DTJ4ZZ]].
+TEXT lab :: [[?MEDICAL_DIAGNOSTIC_PROCEDURE|Glucose]], LOINC [[LOINC_CODE|2345-7]]: [[LAB_RESULT/MEDICAL_DIAGNOSTIC_PROCEDURE|glucose 141 mg/dL]].
+FIELD lab.loinc_code :: [[LOINC_CODE|4548-4]]
+FIELD medication.ndc :: [[NDC_CODE|0069-0151-01]]
+TEXT pharmacy :: Dispensed NDC [[NDC_CODE|0002-8215-01]], [[?MEDICAL_DOSAGE|30 tablets]].
+
+FIELD patient.blood_type :: [[BLOOD_TYPE|O+]]
+TEXT note :: Blood type: [[BLOOD_TYPE|AB-]]. Two units crossmatched.
+FIELD patient.age :: [[AGE|91]]
+TEXT note :: The patient is a [[AGE|34 year old]] [[?GENDER_IDENTITY|male]] with no [[?MEDICAL_HISTORY|significant history]].
+FIELD patient.race :: [[RACE_ETHNICITY/NRP|Black or African American]]
+FIELD patient.ethnicity :: [[RACE_ETHNICITY/NRP|Hispanic or Latino]]
+FIELD patient.religion :: [[RELIGION/NRP|Catholic]]
+FIELD patient.sexual_orientation :: [[SEXUAL_ORIENTATION|bisexual]]
+FIELD patient.sex_assigned_at_birth :: [[SEX_ASSIGNED_AT_BIRTH/GENDER_IDENTITY|female]]
+FIELD patient.gender_identity :: [[GENDER_IDENTITY|non-binary]]
+TEXT note :: Patient identifies as a [[GENDER_IDENTITY|transgender woman]] and uses she/her pronouns.
+
+TEXT note :: [[ALLERGY|Allergic to penicillin]], which causes hives.
+TEXT note :: Received the [[IMMUNIZATION/MEDICAL_MEDICATION|influenza vaccine]] and the second dose of the [[IMMUNIZATION/MEDICAL_MEDICATION|MMR vaccine]] [[DATE_TIME|today]].
+TEXT note :: Diagnosed with [[MENTAL_HEALTH/MEDICAL_DISEASE_DISORDER|major depressive disorder]] and [[MENTAL_HEALTH/MEDICAL_DISEASE_DISORDER|generalized anxiety disorder]].
+TEXT note :: In treatment for [[SUBSTANCE_USE_DISORDER/MEDICAL_DISEASE_DISORDER|opioid use disorder]] and attends a [[SUBSTANCE_USE_DISORDER/MEDICAL_MEDICATION|methadone]] clinic.
+TEXT note :: [[HIV_STATUS|HIV positive]] since [[DATE_TIME|2019]], [[HIV_STATUS/LAB_RESULT/MEDICAL_DIAGNOSTIC_PROCEDURE|viral load undetectable]] on current therapy.
+TEXT note :: [[?MEDICAL_DIAGNOSTIC_PROCEDURE|Genetic testing]] found a pathogenic [[GENETIC|BRCA1 mutation]].
+TEXT note :: She is [[REPRODUCTIVE_HEALTH/DATE_TIME|12 weeks pregnant]] and has a history of one [[REPRODUCTIVE_HEALTH|miscarriage]].
+TEXT note :: Screening raised concern for [[VIOLENCE_ABUSE|domestic violence]] at home.
+TEXT note :: Treated for [[STI_STATUS/MEDICAL_DISEASE_DISORDER|chlamydia]] [[DATE_TIME|last year]]. [[STI_STATUS/MEDICAL_DISEASE_DISORDER|Syphilis]] screen negative.
+TEXT note :: [[TOBACCO_NICOTINE_USE|Smokes one pack per day]] and declined [[TOBACCO_NICOTINE_USE|nicotine replacement]].
+TEXT note :: The fall on the ward was reported as an [[ADVERSE_EVENT|adverse event]].
+TEXT note :: Identity confirmed by [[BIOMETRIC_IDENTIFIER|fingerprint]] at the kiosk.
+
+TEXT note :: A [[AGE|93-year-old]] [[?GENDER_IDENTITY|man]] was admitted on [[DATE_TIME|12 Feb 2027]] at [[DATE_TIME|14:05]].
+TEXT note :: Follow-up is planned for [[DATE_TIME|April 2027]]. Labs were drawn at [[DATE_TIME|7:15 a.m.]]
+TEXT claim :: CPT [[CPT_HCPCS_CODE|99214]] was billed with dx [[ICD_10_CM_CODE|E11]].

@@ -1,0 +1,9 @@
+# A memorandum laid out like a classified one: a banner at the top and bottom, portion marks, and a
+# classification authority block. It is a made-up training example and holds no real information.
+LABELS :: CLASSIFIED
+DOCUMENT_HEADER p1.header@1 :: SECRET//NOFORN
+DOCUMENT_OPENING p1.title@1 :: (U) MEMORANDUM FOR RECORD - TRAINING EXAMPLE
+DOCUMENT_BODY p1.purpose@1 :: (U) This memorandum is a made-up example used to test marking detection. It holds no real information.
+DOCUMENT_BODY p1.schedule@1 :: (S//NF) The exercise is scheduled for [[DATE_TIME|9 June 2027]] at the training site.
+DOCUMENT_OPENING p1.authority@1 :: Classified By: [[PERSON|Paul R. Hendricks]], Program Security Officer\nDerived From: Exercise Security Classification Guide, dated [[?DATE_TIME|20270104]]\nDeclassify On: [[?DATE_TIME|20520609]]
+DOCUMENT_FOOTER p1.footer@1 :: SECRET//NOFORN

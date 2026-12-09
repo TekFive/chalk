@@ -11,9 +11,9 @@ history of what happens to it. It is a single Gradle module, published for other
 └── src/
     ├── main/kotlin/            # The library, under the package org.tekfive.chalk.
     ├── main/python/            # The classification model worker. Its README.md says how to install it.
-    ├── test/kotlin/            # Kotlin tests.
+    ├── test/kotlin/            # Kotlin tests. The `scenarios` package holds the scenario harness.
     ├── test/python/            # Tests of the model worker.
-    └── test/resources/         # A stand-in for spaCy that the Kotlin tests give the worker.
+    └── test/resources/         # Labeled samples for the accuracy scenarios, and a stand-in for spaCy.
 ```
 
 Each source package has a `_package.md` that explains it. Start with
@@ -51,14 +51,26 @@ Run from the repository root with the Gradle wrapper. Never install Gradle.
 | Command | Use |
 | --- | --- |
 | `./gradlew compileKotlin compileTestKotlin` | The fast check while working. |
-| `./gradlew test` | The Kotlin tests. The PostgreSQL tests are skipped unless `CHALK_TEST_JDBC_URL` is set. |
+| `./gradlew test` | The Kotlin tests. Docker must be running. See [Tests](#tests) for what is skipped. |
+| `./gradlew test --tests 'org.tekfive.chalk.scenarios.*'` | Only the scenarios. |
 | `python3 -B -m unittest discover --start-directory src/test/python` | The model worker's tests. They need `python3` 3.10 or newer and nothing installed. |
 | `./gradlew build` | Compile, test, and build the jars. |
 
-To run the PostgreSQL tests, set `CHALK_TEST_JDBC_URL`, `CHALK_TEST_JDBC_USER`, and `CHALK_TEST_JDBC_PASSWORD` to a
-throwaway PostgreSQL 17 database whose login may create schemas and the `citext` extension. Each test works in a
-schema of its own and drops it. A change to code that touches the database is not verified until these tests have
-run.
+## Tests
+
+The Kotlin tests get a database in two ways.
+
+* **Scenarios** in `src/test/kotlin/org/tekfive/chalk/scenarios` wire classification and the ledger together the
+  way an application would and run whole stories. They start their own PostgreSQL 17 in Docker with Testcontainers,
+  so they need Docker and no settings. Read that package's `_package.md` before adding a scenario. Prefer a
+  scenario for a new test of behavior an application would see.
+* **The other PostgreSQL tests** run only when `CHALK_TEST_JDBC_URL`, `CHALK_TEST_JDBC_USER`, and
+  `CHALK_TEST_JDBC_PASSWORD` name a throwaway PostgreSQL 17 database whose login may create schemas and the
+  `citext` extension. Without them these tests are skipped, and a run still reports success.
+
+Every test works in a schema of its own and drops it. A change to code that touches the database is not verified
+until both kinds have run. Scenarios that ask a language model are skipped unless
+`CLASSIFICATION_MODEL_PYTHON_EXECUTABLE` names an interpreter with the worker's packages and models.
 
 ## Releases
 

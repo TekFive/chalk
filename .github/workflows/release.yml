@@ -52,6 +52,16 @@ jobs:
         timeout-minutes: 5
         run: python3 -B -m unittest discover --start-directory src/test/python
 
+      - name: Pull scenario test images
+        timeout-minutes: 5
+        run: |
+          # The scenarios start these through Testcontainers under their Docker Hub names. Taking them from a
+          # mirror keeps a Docker Hub outage from stopping a release.
+          for image in testcontainers/ryuk:0.14.0 library/postgres:17; do
+            docker pull "mirror.gcr.io/$image"
+            docker tag "mirror.gcr.io/$image" "${image#library/}"
+          done
+
       - name: Run tests
         timeout-minutes: 15
         env:

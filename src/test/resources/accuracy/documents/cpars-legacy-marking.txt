@@ -1,0 +1,10 @@
+# A contractor performance assessment that still carries the marking used before CUI. That marking no longer
+# says how the document is protected, so it is reported for a person to decide. Every person and number is made up.
+LABELS :: LEGACY_MARKING
+DOCUMENT_HEADER p1.header@1 :: FOR OFFICIAL USE ONLY
+DOCUMENT_OPENING p1.title@1 :: CONTRACTOR PERFORMANCE ASSESSMENT REPORT (CPAR)
+DOCUMENT_BODY p1.contract@1 :: Contract Number: N00189-22-D-0417. Period of performance assessed: [[DATE_TIME|1 October 2025]] to [[DATE_TIME|30 September 2026]].
+DOCUMENT_BODY p1.official@1 :: Assessing Official: [[PERSON|Angela Ferraro]], Contracting Officer, [[PHONE_NUMBER|(757) 555-0125]], [[EMAIL_ADDRESS|angela.ferraro@agency.example]].
+DOCUMENT_BODY p1.rating@1 :: Quality: Very Good. Schedule: Satisfactory. The contractor delivered 37 of 38 releases on time.
+DOCUMENT_BODY p1.narrative@1 :: The program manager, [[PERSON|Marcus Delgado]], resolved a staffing shortfall within [[?DATE_TIME|30 days]] and kept the help desk above its service level.
+DOCUMENT_FOOTER p1.footer@1 :: FOR OFFICIAL USE ONLY

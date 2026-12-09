@@ -1,0 +1,13 @@
+# A performance work statement marked as controlled unclassified information: a banner at the top and bottom of
+# every page and a designation block on the first. Every person and number is made up.
+LABELS :: CUI
+DOCUMENT_HEADER p1.header@1 :: CUI
+DOCUMENT_OPENING p1.title@1 :: PERFORMANCE WORK STATEMENT\nEnterprise Help Desk Support Services
+DOCUMENT_OPENING p1.designation@1 :: Controlled by: Office of the Chief Information Officer\nCUI Category: PROCURE\nLimited Dissemination Control: FEDCON\nPOC: [[PERSON|Linda Okonkwo]], [[PHONE_NUMBER|(202) 555-0119]]
+DOCUMENT_FOOTER p1.footer@1 :: CUI
+DOCUMENT_HEADER p2.header@2 :: CUI
+DOCUMENT_BODY p2.scope@2 :: 1.0 SCOPE. The Contractor shall provide Tier 1 and Tier 2 help desk support for approximately 4,200 users at [[LOCATION|Fort Belvoir, Virginia]].
+DOCUMENT_BODY p2.period@2 :: 1.2 PERIOD OF PERFORMANCE. The base period is [[DATE_TIME|1 October 2027]] through [[DATE_TIME|30 September 2028]], with four [[?DATE_TIME|one-year]] options.
+DOCUMENT_BODY p2.cor@2 :: 1.4 The Contracting Officer's Representative is [[PERSON|James T. Whitaker]], [[EMAIL_ADDRESS|james.whitaker@agency.example]], [[PHONE_NUMBER|(703) 555-0148]].
+DOCUMENT_BODY p2.network@2 :: 3.2 The ticketing server is reachable at [[IP_ADDRESS|198.51.100.40]] from the management network only.
+DOCUMENT_FOOTER p2.footer@2 :: CUI

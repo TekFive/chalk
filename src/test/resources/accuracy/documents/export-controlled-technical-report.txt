@@ -1,0 +1,10 @@
+# A technical report with a distribution statement that limits who may receive it and an export warning on its
+# title page. Every person and figure is made up.
+LABELS :: LIMITED_DISTRIBUTION, EXPORT_CONTROLLED
+DOCUMENT_OPENING p1.title@1 :: Thermal Management Design Report, Revision C
+DOCUMENT_OPENING p1.distribution@1 :: DISTRIBUTION STATEMENT D. Distribution authorized to the Department of Defense and [[?LOCATION|U.S.]] DoD contractors only; Critical Technology; [[DATE_TIME|12 January 2027]]. Other requests for this document shall be referred to the Program Office.
+DOCUMENT_OPENING p1.export@1 :: WARNING - This document contains technical data whose export is restricted by the Arms Export Control Act (Title 22, U.S.C., Sec 2751, et seq.) or the Export Administration Act of [[?DATE_TIME|1979]], as amended. Violations of these export laws are subject to severe criminal penalties.
+DOCUMENT_BODY p2.intro@2 :: 1. This report documents coolant loop testing performed at the contractor's laboratory in [[LOCATION|Huntsville, Alabama]] between [[DATE_TIME|3 November 2026]] and [[DATE_TIME|19 December 2026]].
+DOCUMENT_BODY p2.author@2 :: Prepared by Dr. [[PERSON|Helen Vasquez]], principal engineer, [[EMAIL_ADDRESS|helen.vasquez@northgate.example]].
+DOCUMENT_BODY p2.results@2 :: Peak inlet temperature was 61.4 C at a flow of 12.5 L/min, within the limit in specification 4471-B.
+DOCUMENT_FOOTER p2.footer@2 :: Distribution Statement D - see title page

@@ -1,0 +1,17 @@
+# A key personnel resume inside a proposal volume, as a contractor keeps in its proposal library. The proposal
+# legend on the title page and the footer of every sheet make it proprietary. The clearance named in the resume
+# is a fact about a person and not a classification marking. Every person and company is made up.
+LABELS :: PROPRIETARY
+DOCUMENT_PROPERTY title :: Volume II Management Approach - Key Personnel
+DOCUMENT_PROPERTY author :: [[PERSON|Dana Whitfield]]
+DOCUMENT_HEADER p1.header@1 :: Northgate Analytics LLC - Volume II, Management Approach
+DOCUMENT_OPENING p1.legend@1 :: This proposal includes data that shall not be disclosed outside the Government and shall not be duplicated, used, or disclosed, in whole or in part, for any purpose other than to evaluate this proposal.
+DOCUMENT_FOOTER p1.footer@1 :: Use or disclosure of data contained on this sheet is subject to the restriction on the title page of this proposal.
+DOCUMENT_HEADER p2.header@2 :: Northgate Analytics LLC - Volume II, Management Approach
+DOCUMENT_BODY p2.name@2 :: [[PERSON|Marcus A. Delgado]], PMP - Proposed Program Manager
+DOCUMENT_BODY p2.contact@2 :: [[LOCATION|2210 Harbor View Drive, Norfolk, Virginia 23510]] | [[PHONE_NUMBER|(757) 555-0136]] | [[EMAIL_ADDRESS|marcus.delgado@northgate.example]]
+DOCUMENT_BODY p2.clearance@2 :: Clearance: Top Secret/SCI, adjudicated [[DATE_TIME|March 2025]]. Date of birth: [[DATE_TIME|08/22/1978]].
+DOCUMENT_BODY p2.summary@2 :: Mr. [[PERSON|Delgado]] has [[?DATE_TIME|19 years]] of experience managing logistics information systems for the Navy, including [[?DATE_TIME|five years]] as deputy program manager on a contract valued at $48 million.
+DOCUMENT_BODY p2.education@2 :: M.S., Systems Engineering, [[DATE_TIME|2006]]. B.S., Computer Science, [[DATE_TIME|2001]].
+DOCUMENT_BODY p2.reference@2 :: Reference: [[PERSON|Karen Yost]], Contracting Officer's Representative, [[PHONE_NUMBER|(703) 555-0171]], [[EMAIL_ADDRESS|karen.yost@agency.example]].
+DOCUMENT_FOOTER p2.footer@2 :: Use or disclosure of data contained on this sheet is subject to the restriction on the title page of this proposal.

@@ -168,8 +168,8 @@ The text a worker examines is the most sensitive thing the system holds.
 
 - [ ] Check the bytes of installed model weights against a recorded hash. The manifest pins a revision, which the
       Hub resolves, but nothing here verifies what is on disk.
-- [ ] Accuracy scenarios that measure each model on labeled samples live in the application this library came
-      from, not here. What they found is still open: the medical model
+- [ ] The accuracy scenarios in the tests' `scenarios` package measure each model, and the reports under
+      `build/reports/accuracy` list each miss and wrong report. What is left: the medical model
       reports words about procedures and keys as diagnostic procedures, GLiNER reports lab values as blood types
       and counts as medications, and it misses most values that stand alone in a field.
 - [ ] Start the pool from the application and close it on shutdown, once the application starts the database.
