@@ -126,6 +126,23 @@ flowchart TD
 | Phone number | 555-0100 to 555-0199, kept for made-up numbers in every North American area code. |
 | Email address, URL | `example.com`, reserved for examples. |
 | IP address | The three networks reserved for documentation. |
+| UK NHS number | Numbers that begin 999, which are kept for test data and never issued. |
+
+  The identifiers below have no range set aside for made-up values. The library uses ranges nobody issues from
+  today. The body that runs each one could open its range later, which would make a made-up value a real one:
+
+| Data type | Where the values come from | Why nobody has one |
+| --- | --- | --- |
+| Payment card number | Numbers that begin 99, as long as the original. | A card that begins 9 names a country next, and no country has a code from 900 up. No test range exists for cards, and the register of issuers is not public. |
+| US bank routing number | First two digits 13 to 20, 33 to 39, 73 to 79, or 81 to 89. | The routing number policy holds them back for future use. |
+| US National Provider Identifier | A first digit of 9. | Identifiers are issued with a first digit of 1 or 2. |
+
+- **A number with a check digit still passes its checksum.** The library gives it the check digit its own
+  validator accepts.
+- **A made-up number is not always found again.** The recognizers look for card numbers and provider identifiers
+  by the digits real ones begin with, and rule out Social Security numbers that are never issued. Examining
+  anonymized content again does not report these values.
+- **IBANs, DEA numbers, and Bitcoin addresses get a pseudonym.** No range of them is safe to make values from.
 
   A source that returns a value for one of these data types is used first, so a source should return null for
   them.
@@ -287,6 +304,4 @@ Text is never passed through unexamined.
 
 ## TODO
 
-- Made-up card numbers and other identifiers with check digits. No range is set aside for them, so they are
-  masked or given a pseudonym for now.
 - An optional second examination of the result that fails when anything is still found.

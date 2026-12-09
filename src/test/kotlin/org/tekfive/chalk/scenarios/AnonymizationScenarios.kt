@@ -30,6 +30,8 @@ import org.tekfive.chalk.classification.pipeline.PipelineClassifier
 import org.tekfive.chalk.classification.pipeline.TableColumn
 import org.tekfive.chalk.classification.pipeline.TableContent
 import org.tekfive.chalk.classification.recognizer.ContentKind
+import org.tekfive.chalk.classification.recognizer.ValidationOutcome
+import org.tekfive.chalk.classification.recognizer.Validator
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
@@ -393,6 +395,62 @@ class AnonymizationScenarios : Scenario() {
             "Call Imani Okafor on (206) 555-0142 about 536-90-4399, or write to i.okafor@clinic.example.test.",
             mapping.restore(reply),
         )
+    }
+
+    @Test
+    fun `a made-up number with a check digit keeps its form, passes its checksum, and is from a range nobody uses`() {
+        val templates = listOf(
+            DataTypeTemplate.CREDIT_CARD,
+            DataTypeTemplate.UK_NHS,
+            DataTypeTemplate.US_NPI,
+            DataTypeTemplate.ABA_ROUTING_NUMBER,
+        )
+        val billing = pipeline("Billing", recognizers(*templates.toTypedArray()))
+        val profile = AnonymizationProfile(everythingElse = Treatment(AnonymizationMethod.Synthetic))
+        val anonymizer = db.transaction { Anonymizer.load(billing, profile, newKey()) }
+        val mapping = AnonymizationMapping()
+        val record = mapOf(
+            "payer.card" to "4111 1111 1111 1111",
+            "payer.corporate_card" to "3782-822463-10005",
+            "patient.nhs" to "943 476 5919",
+            "provider.npi" to "1234567893",
+            "payer.routing" to "123456780",
+        )
+        val stated = ClassificationSource.Manual("synthetic-admin", start)
+        val declared = ClassifiedData(
+            listOf(
+                FieldClassification("payer.card", id(DataTypeTemplate.CREDIT_CARD), stated),
+                FieldClassification("payer.corporate_card", id(DataTypeTemplate.CREDIT_CARD), stated),
+                FieldClassification("patient.nhs", id(DataTypeTemplate.UK_NHS), stated),
+                FieldClassification("provider.npi", id(DataTypeTemplate.US_NPI), stated),
+                FieldClassification("payer.routing", id(DataTypeTemplate.ABA_ROUTING_NUMBER), stated),
+            ),
+        )
+
+        val sent = anonymizer.anonymize(record, declared, mapping = mapping).values()
+
+        val forms = mapOf(
+            "payer.card" to "99[0-9]{2} [0-9]{4} [0-9]{4} [0-9]{4}",
+            "payer.corporate_card" to "99[0-9]{2}-[0-9]{6}-[0-9]{5}",
+            "patient.nhs" to "999 [0-9]{3} [0-9]{4}",
+            "provider.npi" to "9[0-9]{9}",
+            "payer.routing" to "(1[3-9]|20|3[3-9]|7[3-9]|8[1-9])[0-9]{7}",
+        )
+        val isInForm = forms.mapValues { Regex(it.value).matches(sent.getValue(it.key)) }
+        assertEquals(record.keys.associateWith { true }, isInForm)
+        val checksums = mapOf(
+            "payer.card" to Validator.LUHN,
+            "payer.corporate_card" to Validator.LUHN,
+            "patient.nhs" to Validator.NHS_MOD11,
+            "provider.npi" to Validator.NPI_LUHN,
+        )
+        val valid = ValidationOutcome.VALID
+        assertEquals(checksums.mapValues { valid }, checksums.mapValues { it.value.validate(sent.getValue(it.key)) })
+        // The routing check digit can rule a number out and proves none, so a number that passes is not ruled out.
+        val routing = Validator.ABA_CHECKSUM.validate(sent.getValue("payer.routing"))
+        assertEquals(ValidationOutcome.NOT_APPLICABLE, routing)
+        assertEquals(sent, anonymizer.anonymize(record, declared).values())
+        assertEquals(record, mapping.restore(sent))
     }
 
     @Test
