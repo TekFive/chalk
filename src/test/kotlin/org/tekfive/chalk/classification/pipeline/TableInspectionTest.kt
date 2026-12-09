@@ -62,5 +62,6 @@ class TableInspectionTest {
         assertEquals("Staff.identifier", column.path)
         assertEquals(listOf(3, 3, false), listOf(column.cells, column.cellsExamined, column.isSampled))
         assertEquals(listOf(ssn to 2), column.findings.map { it.dataTypeId to it.cells })
+        assertEquals(listOf(1), column.findings.map { it.wholeCells })
     }
 }

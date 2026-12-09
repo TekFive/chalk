@@ -15,12 +15,28 @@ sealed class AnonymizationMethod {
     /** Returns what [original] becomes, or null when the value is taken out altogether. */
     internal abstract fun replace(original: String, context: MethodContext): String?
 
+    /**
+     * True when nothing of the original can be read in what the method leaves. A method that leaves part of it,
+     * such as a mask, has to be applied with a look at the value, in case that part is a stricter finding.
+     */
+    internal open val hidesEverything: Boolean
+        get() = false
+
+    /** Whether what the method leaves is still a value of [type]. Most methods leave text that is not. */
+    internal open fun leaves(type: ValueType): Boolean {
+        return type == ValueType.TEXT
+    }
+
     /** Leaves the value as it is. */
     object Keep : AnonymizationMethod() {
         override val strictness = 0
 
         override fun replace(original: String, context: MethodContext): String {
             return original
+        }
+
+        override fun leaves(type: ValueType): Boolean {
+            return true
         }
     }
 
@@ -62,6 +78,7 @@ sealed class AnonymizationMethod {
      */
     class Redact(val placeholder: String? = null) : AnonymizationMethod() {
         override val strictness = 80
+        override val hidesEverything = true
 
         override fun replace(original: String, context: MethodContext): String {
             if (placeholder != null) {
@@ -79,9 +96,14 @@ sealed class AnonymizationMethod {
      */
     object Remove : AnonymizationMethod() {
         override val strictness = 100
+        override val hidesEverything = true
 
         override fun replace(original: String, context: MethodContext): String? {
             return null
+        }
+
+        override fun leaves(type: ValueType): Boolean {
+            return true
         }
     }
 

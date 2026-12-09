@@ -40,7 +40,7 @@ package, or asks a language model through the `model` package.
 | `PartFindings`, `FoundPlace`, `FoundName`, `FoundMarking` (PartFindings.kt) | What the stages found in one part, as positions. |
 | `MarkingLine` (MarkingLine.kt) | One line of text as a marking pattern reads it. |
 | `TableContent`, `TableColumn`, `TableInspection`, `ColumnInspection`, `ColumnFinding` (TableInspection.kt) | A table to examine, and what each of its columns holds. |
-| `TableExaminer` (TableExaminer.kt) | Chooses the cells of each column to examine and counts what is found in them. |
+| `TableExaminer` (TableExaminer.kt) | Chooses the cells of each column to examine and counts what is found in them, and in how many cells a data type is the whole value. |
 | `FindingsCache` (FindingsCache.kt) | The base class of a cache of part findings: the key, the seal, and what a store must do. |
 | `MemoryFindingsCache` (MemoryFindingsCache.kt) | A cache in memory that keeps the entries used most recently. |
 | `StoredFindingsCache`, `CachedFindings` (StoredFindingsCache.kt) | A cache in the database, and its table. |

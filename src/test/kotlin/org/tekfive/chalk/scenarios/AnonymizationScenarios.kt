@@ -3,7 +3,9 @@ package org.tekfive.chalk.scenarios
 import org.tekfive.chalk.anonymization.AnonymizationMethod
 import org.tekfive.chalk.anonymization.AnonymizationProfile
 import org.tekfive.chalk.anonymization.Anonymizer
+import org.tekfive.chalk.anonymization.ColumnAction
 import org.tekfive.chalk.anonymization.Treatment
+import org.tekfive.chalk.anonymization.ValueType
 import org.tekfive.chalk.classification.ClassificationSource
 import org.tekfive.chalk.classification.ClassifiedData
 import org.tekfive.chalk.classification.DataCategory
@@ -11,8 +13,11 @@ import org.tekfive.chalk.classification.DataTypeTemplate
 import org.tekfive.chalk.classification.FieldClassification
 import org.tekfive.chalk.classification.pipeline.ContentPart
 import org.tekfive.chalk.classification.pipeline.PipelineClassifier
+import org.tekfive.chalk.classification.pipeline.TableColumn
+import org.tekfive.chalk.classification.pipeline.TableContent
 import org.tekfive.chalk.classification.recognizer.ContentKind
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import java.util.UUID
 
@@ -153,6 +158,90 @@ class AnonymizationScenarios : Scenario() {
                 setOf(id(DataTypeTemplate.URL)),
             ),
             part.replacements.map { it.dataTypeIds },
+        )
+    }
+
+    @Test
+    fun `a table is decided once for each column and the decision is applied to rows the plan never saw`() {
+        val intake = pipeline("Intake", recognizers(*IN_A_RECORD))
+        val profile = AnonymizationProfile(
+            everythingElse = Treatment(AnonymizationMethod.Keep),
+            byDataType = mapOf(
+                id(DataTypeTemplate.US_SSN) to Treatment(AnonymizationMethod.Remove, AnonymizationMethod.Redact()),
+                id(DataTypeTemplate.PHONE_NUMBER) to Treatment(AnonymizationMethod.Redact("[phone]")),
+                id(DataTypeTemplate.CREDIT_CARD) to Treatment(AnonymizationMethod.Mask(keepLast = 4)),
+            ),
+        )
+        val firstRows = TableContent(
+            "Patients",
+            listOf(
+                TableColumn("ssn", listOf("536-90-4399", "536-81-2204", "on file")),
+                TableColumn("contact", listOf("206-555-0142", "425-555-0187", "206-555-0199")),
+                TableColumn("card_number", listOf("4111 1111 1111 1111", "5500 0000 0000 0004", null)),
+                TableColumn("city", listOf("Springfield", "Riverton", "Lakewood")),
+                TableColumn("notes", listOf("Prefers mornings.", "Call 206-555-0142 first.", "No notes.")),
+                TableColumn("visits", listOf("3", "12", "7")),
+            ),
+        )
+        val laterRows = TableContent(
+            "Patients",
+            listOf(
+                TableColumn("ssn", listOf("536-77-1180")),
+                TableColumn("contact", listOf("ask at the desk")),
+                TableColumn("card_number", listOf("4111-1111-1111-1111")),
+                TableColumn("city", listOf("Springfield")),
+                TableColumn("notes", listOf("SSN 536-77-1180 was read back on 425-555-0187.")),
+                TableColumn("visits", listOf("1")),
+            ),
+        )
+
+        val anonymizer = anonymizer(intake, profile)
+        val plan = anonymizer.plan(firstRows, types = mapOf("visits" to ValueType.NUMBER), trusted = setOf("visits"))
+        val anonymized = anonymizer.anonymize(plan, laterRows)
+
+        assertEquals(
+            mapOf(
+                "ssn" to ColumnAction.REPLACE_EVERY_CELL,
+                "contact" to ColumnAction.REPLACE_EVERY_CELL,
+                "card_number" to ColumnAction.EXAMINE_EVERY_CELL,
+                "city" to ColumnAction.EXAMINE_EVERY_CELL,
+                "notes" to ColumnAction.EXAMINE_EVERY_CELL,
+                "visits" to ColumnAction.PASS_THROUGH,
+            ),
+            plan.columns.associate { it.name to it.action },
+        )
+        assertEquals(
+            mapOf(
+                "contact" to listOf("[phone]"),
+                "card_number" to listOf("****-****-****-1111"),
+                "city" to listOf("Springfield"),
+                "notes" to listOf("SSN [US SSN] was read back on [phone]."),
+                "visits" to listOf("1"),
+            ),
+            anonymized.table.columns.associate { it.name to it.cells },
+        )
+        assertEquals(listOf("ssn"), anonymized.removedColumns)
+        assertEquals(3, anonymized.replacedCells)
+    }
+
+    @Test
+    fun `a value that must stay a number is removed when its method would leave a placeholder`() {
+        val intake = pipeline("Intake", recognizers(DataTypeTemplate.US_SSN))
+        val profile = AnonymizationProfile(everythingElse = Treatment(AnonymizationMethod.Redact()))
+        val record = mapOf("member.ssn" to "536904399", "member.plan" to "Gold")
+        val table = TableContent("Members", listOf(TableColumn("ssn", listOf("536904399", "536812204"))))
+        val anonymizer = anonymizer(intake, profile)
+
+        val anonymized = anonymizer.anonymize(record, types = mapOf("member.ssn" to ValueType.NUMBER))
+        val refused = assertThrows(IllegalArgumentException::class.java) {
+            anonymizer.plan(table, types = mapOf("ssn" to ValueType.NUMBER))
+        }
+
+        assertEquals(mapOf("member.plan" to "Gold"), anonymized.values())
+        assertEquals(
+            "Column 'ssn' must stay NUMBER, which the method chosen for it would not leave. Name a method that " +
+                "does, or remove the column.",
+            refused.message,
         )
     }
 

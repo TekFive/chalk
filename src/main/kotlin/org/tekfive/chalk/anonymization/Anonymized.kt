@@ -1,6 +1,7 @@
 package org.tekfive.chalk.anonymization
 
 import org.tekfive.chalk.classification.pipeline.CoverageGap
+import org.tekfive.chalk.classification.pipeline.TableContent
 import org.tekfive.chalk.classification.recognizer.ContentKind
 import java.util.UUID
 
@@ -62,3 +63,18 @@ class Anonymized(
         return values
     }
 }
+
+/** The result of anonymizing the rows of a table by a plan. */
+class AnonymizedTable(
+    /**
+     * The table with its cells replaced. A cell is in the row it came from. A column the plan removes is absent,
+     * and a cell that was removed is null.
+     */
+    val table: TableContent,
+    /** The names of the columns that were left out. */
+    val removedColumns: List<String>,
+    /** How many cells were changed. */
+    val replacedCells: Int,
+    /** The cells that could not be fully examined and were replaced whole, each named by its column's path. */
+    val gaps: List<CoverageGap>,
+)

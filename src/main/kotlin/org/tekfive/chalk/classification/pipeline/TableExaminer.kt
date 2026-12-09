@@ -28,6 +28,7 @@ internal class TableExaminer(private val classifier: PipelineClassifier) {
         val chosen = chosenCells(filled)
 
         val cellsByDataType = LinkedHashMap<UUID, Int>()
+        val wholeCellsByDataType = HashMap<UUID, Int>()
         for (batch in chosen.chunked(batchCells())) {
             val parts = batch.map { ContentPart(path, it, ContentKind.TABLE_CELL) }
             val examined = classifier.examine(parts)
@@ -37,10 +38,27 @@ internal class TableExaminer(private val classifier: PipelineClassifier) {
                 for (dataTypeId in found.toSet()) {
                     cellsByDataType[dataTypeId] = (cellsByDataType[dataTypeId] ?: 0) + 1
                 }
+                for (dataTypeId in wholeValueTypes(cell)) {
+                    wholeCellsByDataType[dataTypeId] = (wholeCellsByDataType[dataTypeId] ?: 0) + 1
+                }
             }
         }
-        val findings = cellsByDataType.map { ColumnFinding(it.key, it.value) }
+        val findings = cellsByDataType.map { ColumnFinding(it.key, it.value, wholeCellsByDataType[it.key] ?: 0) }
         return ColumnInspection(column.name, path, filled.size, chosen.size, findings)
+    }
+
+    /** The data types that are all of the cell's value: the column's name says so, or a match fills the cell. */
+    private fun wholeValueTypes(cell: ExaminedPart): Set<UUID> {
+        val whole = HashSet<UUID>()
+        for (name in cell.findings.names) {
+            whole += name.dataTypeId
+        }
+        for (place in cell.findings.places) {
+            if (place.isAllOf(cell.part.text)) {
+                whole += place.dataTypeId
+            }
+        }
+        return whole
     }
 
     /** Every cell of a short column or a column of free text, and otherwise a sample spread over the rows. */

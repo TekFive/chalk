@@ -19,6 +19,15 @@ internal class FoundPlace(
     val valueStart: Int? = null,
     val valueEnd: Int? = null,
 ) : ToJsonObject {
+    /** True when nothing but blank space lies outside the value in [text], the text of the part it was found in. */
+    fun isAllOf(text: String): Boolean {
+        val from = valueStart ?: start
+        val to = valueEnd ?: end
+        val firstFilled = text.indexOfFirst { !it.isWhitespace() }
+        val lastFilled = text.indexOfLast { !it.isWhitespace() }
+        return from <= firstFilled && to > lastFilled
+    }
+
     companion object : FromJsonObject<FoundPlace>
 }
 

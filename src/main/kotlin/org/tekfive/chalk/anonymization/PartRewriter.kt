@@ -24,6 +24,19 @@ internal class Found(
         }
         return score > other.score
     }
+
+    companion object {
+        /** The finding that decides the method, or null when none of [found] is hidden. */
+        fun strictest(found: List<Found>): Found? {
+            var chosen: Found? = null
+            for (one in found) {
+                if (one.isHidden && (chosen == null || one.outranks(chosen))) {
+                    chosen = one
+                }
+            }
+            return chosen
+        }
+    }
 }
 
 /** Findings that overlap, replaced together as one stretch so no piece of any of them is left behind. */
@@ -52,8 +65,11 @@ internal class PartRewriter(
     private val profile: AnonymizationProfile,
     private val dataTypesById: Map<UUID, DataType>,
 ) {
-    /** [declared] are the data types the application states for the part's whole value. */
-    fun rewrite(part: ContentPart, findings: PartFindings, declared: Set<UUID>): AnonymizedPart {
+    /**
+     * [declared] are the data types the application states for the part's whole value. A value whose [type] is
+     * not text is never a sentence, so everything found in it counts as the whole value.
+     */
+    fun rewrite(part: ContentPart, findings: PartFindings, declared: Set<UUID>, type: ValueType): AnonymizedPart {
         val text = part.text
         val firstFilled = text.indexOfFirst { !it.isWhitespace() }
         val lastFilled = text.indexOfLast { !it.isWhitespace() }
@@ -72,7 +88,8 @@ internal class PartRewriter(
                 continue
             }
             // Nothing but blank space lies outside the match, so it is the whole value.
-            if (range.first <= firstFilled && range.last >= lastFilled) {
+            val isWhole = range.first <= firstFilled && range.last >= lastFilled
+            if (isWhole || type != ValueType.TEXT) {
                 whole += wholeValue(place.dataTypeId, place.score, text)
             } else {
                 val method = treatmentOf(place.dataTypeId).inText
@@ -81,9 +98,9 @@ internal class PartRewriter(
         }
 
         val hiddenInside = inside.filter { it.isHidden }
-        val wholeChoice = strictest(whole)
+        val wholeChoice = Found.strictest(whole)
         if (wholeChoice != null) {
-            return replaceWhole(part, wholeChoice, whole, hiddenInside)
+            return replaceWhole(part, wholeChoice, whole, hiddenInside, type)
         }
         return replaceInside(part, hiddenInside)
     }
@@ -96,27 +113,20 @@ internal class PartRewriter(
         return profile.treatmentOf(dataTypeId, dataTypesById[dataTypeId])
     }
 
-    /** The finding that decides the method, or null when none of [found] is hidden. */
-    private fun strictest(found: List<Found>): Found? {
-        var chosen: Found? = null
-        for (one in found) {
-            if (one.isHidden && (chosen == null || one.outranks(chosen))) {
-                chosen = one
-            }
-        }
-        return chosen
-    }
-
     /**
      * Replaces the whole value. A stricter method called for by something inside the value is used in place of
      * the whole value's own, because a method such as a mask leaves part of the value readable and that part
      * could be the stricter finding.
+     *
+     * A method that would not leave a value of [type] gives way to removing the value: a number that must stay a
+     * number cannot become a placeholder, and leaving it readable is not an option.
      */
     private fun replaceWhole(
         part: ContentPart,
         wholeChoice: Found,
         whole: List<Found>,
         inside: List<Found>,
+        type: ValueType,
     ): AnonymizedPart {
         var chosen = wholeChoice
         val dataTypeIds = LinkedHashSet<UUID>()
@@ -132,12 +142,17 @@ internal class PartRewriter(
             }
         }
 
-        val replaced = chosen.method.replace(part.text, contextOf(chosen))
+        val method = if (chosen.method.leaves(type)) {
+            chosen.method
+        } else {
+            AnonymizationMethod.Remove
+        }
+        val replaced = method.replace(part.text, contextOf(chosen))
         val newEnd = replaced?.length ?: 0
         val replacement = Replacement(
             dataTypeId = chosen.dataTypeId,
             dataTypeIds = dataTypeIds,
-            method = chosen.method,
+            method = method,
             start = 0,
             end = part.text.length,
             newStart = 0,

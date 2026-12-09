@@ -20,6 +20,11 @@ class TableContent(
 class ColumnFinding(
     val dataTypeId: UUID,
     val cells: Int,
+    /**
+     * In how many of those cells the data type is the whole value and not a stretch inside it. A column where
+     * this is most cells is a column of the data type. One where it is few holds text that mentions it.
+     */
+    val wholeCells: Int = 0,
 )
 
 /** What was found in one column, and how much of the column was looked at. */
