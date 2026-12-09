@@ -2,6 +2,7 @@ package org.tekfive.chalk.scenarios.accuracy
 
 import org.tekfive.chalk.classification.DataTypeTemplate
 import org.tekfive.chalk.classification.recognizer.ContentKind
+import org.tekfive.chalk.classification.recognizer.RecognizerKind
 
 /** A stretch of a sample's text that holds one kind of data. [end] is not included. */
 class ExpectedSpan(
@@ -42,6 +43,22 @@ class LabeledSample(
     /** The page of a document the sample is on. Null for content that has no pages. */
     val page: Int? = null,
 ) {
+    /**
+     * True when a recognizer can find [template] in this sample. A recognizer reads a value's text, or a field's
+     * name where the content has one.
+     */
+    fun canBeRecognized(template: DataTypeTemplate): Boolean {
+        for (recognizer in template.recognizers) {
+            if (recognizer.kind == RecognizerKind.PATTERN || recognizer.kind == RecognizerKind.DENY_LIST) {
+                return true
+            }
+            if (recognizer.kind == RecognizerKind.FIELD_NAME && kind.hasFieldName) {
+                return true
+            }
+        }
+        return false
+    }
+
     companion object {
         private const val SEPARATOR = " :: "
         private val MARKED = Regex("""\[\[(\??)([A-Z0-9_/]+)\|(.*?)]]""", RegexOption.DOT_MATCHES_ALL)

@@ -152,7 +152,7 @@ class AccuracyReport(
             return "no"
         }
 
-        private fun percent(share: Double?): String {
+        fun percent(share: Double?): String {
             if (share == null) {
                 return "n/a"
             }

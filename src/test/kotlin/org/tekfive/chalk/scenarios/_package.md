@@ -36,6 +36,8 @@ records, finds, keeps, and removes what it should.
 | `LabeledDocument` (accuracy/LabeledDocument.kt) | One document: its parts and the handling labels it should be given. |
 | `AccuracyMeasurement` (accuracy/AccuracyMeasurement.kt) | Runs samples or documents through a published pipeline and compares the result with the labels. |
 | `AccuracyReport`, `TypeScore`, `Disagreement`, `LabelOutcome` (accuracy/AccuracyReport.kt) | The figures for each data type, every miss and wrong report, and the labels of each document. |
+| `LeakMeasurement` (accuracy/LeakMeasurement.kt) | Anonymizes samples or documents and counts how much of the labeled data can still be read. |
+| `LeakReport`, `LeakScore`, `Leak` (accuracy/LeakReport.kt) | The figures for each data type, and every place left readable. |
 
 | Scenarios | What they run |
 | --- | --- |
@@ -45,9 +47,10 @@ records, finds, keeps, and removes what it should.
 | `FoundValueScenarios` | A note and a paged document found by a number inside their text, and a corrected note. |
 | `RecognizerScenarios` | Field names and numbers that are easy to misread, each with the exact data types expected. |
 | `AnonymizationScenarios` | A record, a note, and a paged document with the data a pipeline finds in them hidden by a profile. |
+| `AnonymizationLeakScenarios` | How much of the labeled samples and documents can still be read after every data type is redacted. |
 | `ClassificationAccuracyScenarios` | Recognizers, each model, and all stages together over the labeled samples. |
 | `DocumentAccuracyScenarios` | A markings stage, recognizers, and models over the labeled documents. |
-| `AccuracyMeasurementScenarios` | The measurement itself counts found, missed, and wrong correctly. |
+| `AccuracyMeasurementScenarios` | The accuracy and leak measurements themselves count correctly. |
 
 ## Architecture
 
@@ -162,6 +165,25 @@ An accuracy scenario fails when recall or precision falls under its floor. A flo
 figure measured when it was set, so a model that answers slightly differently on another machine still passes.
 Raise a floor when its figure improves. The figures come from a few hundred made-up places, so they show where a
 pipeline is weak and whether it got worse. They are not a claim about real records.
+
+### What is left after anonymization
+
+`LeakMeasurement` anonymizes the same samples and documents with every data type redacted, and counts for each
+labeled place how many of its letters and digits are still there.
+
+| Outcome | Meaning |
+| --- | --- |
+| Hidden | None of the place is left. |
+| Partly left | Some of it is left, such as `to penicillin` of `Allergic to penicillin`. |
+| Untouched | All of it is left. |
+
+- The leak rate is the share of labeled places that are partly left or untouched. It is higher than one minus
+  recall, because the accuracy measurement counts a place as found when any of it was reported.
+- The report also gives the share of unlabeled text that was replaced. A leak scenario limits it, because an
+  anonymizer that replaced everything would leak nothing.
+- A leak scenario fails when a figure rises over its ceiling, which sits a few points over the measured figure.
+- The new text is rebuilt from the positions the anonymizer reports and compared with the text it returned, so a
+  replacement that was reported and not made cannot count as hiding anything.
 
 ### Running the models
 
