@@ -8,7 +8,8 @@ import java.util.UUID
  * One way of hiding a value. A profile names a method for each data type.
  *
  * When several findings cover the same text, the method that leaves the least of the original is applied. From
- * the least left to the most: [Remove], [Redact], [Pseudonym], [Synthetic], [Shift], [YearOnly], [Mask], [Keep].
+ * the least left to the most: [Remove], [Redact], [Pseudonym], [Synthetic], [Shift], [YearOnly], [Band], [Mask],
+ * [Keep].
  */
 sealed class AnonymizationMethod {
     /** Higher leaves less of the original. It decides between methods that apply to the same text. */
@@ -87,6 +88,65 @@ sealed class AnonymizationMethod {
                 seen++
             }
             return masked.toString()
+        }
+    }
+
+    /**
+     * Puts a number in a band [width] wide, so an age of `67` with a width of 10 becomes `60-69`. A number of
+     * [top] or more becomes `top+`, so with a top of 90 an age of `93` becomes `90+` and the oldest people are
+     * not picked out by their age. Only the number changes: `67-year-old` becomes `60-69-year-old`.
+     *
+     * A value that must stay a number becomes the lowest number of its band. A value with no number in it is
+     * redacted.
+     */
+    class Band(val width: Int, val top: Int? = null) : AnonymizationMethod() {
+        init {
+            require(width >= 1) { "A band must be at least one wide." }
+            require(top == null || top >= 0) { "The top of the bands cannot be negative." }
+        }
+
+        override val strictness = 20
+
+        override fun replace(original: String, context: MethodContext): String? {
+            val match = NUMBER.find(original)
+                ?: return context.unreadable()
+            val number = match.groupValues[WHOLE_PART].toLongOrNull()
+                ?: return context.unreadable()
+            val isNumber = context.type == ValueType.NUMBER
+            val band = bandOf(number, isNumber)
+            if (isNumber) {
+                return band
+            }
+            return original.replaceRange(match.range, band)
+        }
+
+        private fun bandOf(number: Long, isNumber: Boolean): String {
+            if (top != null && number >= top) {
+                if (isNumber) {
+                    return "$top"
+                }
+                return "$top+"
+            }
+            val lowest = number - number % width
+            if (isNumber) {
+                return "$lowest"
+            }
+            // The band stops short of the top, so the last band below it and the top band do not overlap.
+            var highest = lowest + width - 1
+            if (top != null && highest >= top) {
+                highest = top - 1L
+            }
+            return "$lowest-$highest"
+        }
+
+        override fun leaves(type: ValueType): Boolean {
+            return type == ValueType.TEXT || type == ValueType.NUMBER
+        }
+
+        private companion object {
+            /** A number, with any decimal places it has. They are dropped with the rest of it. */
+            val NUMBER = Regex("(\\d+)(?:\\.\\d+)?")
+            const val WHOLE_PART = 1
         }
     }
 

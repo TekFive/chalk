@@ -58,6 +58,7 @@ of a document, a value is replaced inside a sentence and the words around it sta
 | `Synthetic` | A made-up value that reads like a real one. | `Imani Okafor` becomes `Dana Brooks` | yes |
 | `Shift` | A date moved by a hidden number of days, in the form it was written. | `03/12/2027` becomes `02/27/2027` | no |
 | `YearOnly` | The year of a date. | `03/14/1984` becomes `1984` | no |
+| `Band` | The band a number falls in, with one band for everything from a top value up. | `67` becomes `60-69`, `93` becomes `90+` | no |
 | `Mask` | The first or last few letters and digits, with the rest shown as `*`. | `****-****-****-1234`, `981**` | no |
 | `Keep` | The value as it is. | | |
 
@@ -214,8 +215,9 @@ A value is handed over as text whatever it is. The application says, by path or 
 stay a number, a date, a date with a time, or a boolean.
 
 - Such a value is never a sentence, so anything found in it counts as the whole value.
-- `Keep` and `Remove` leave a valid value of any type. `Shift` and `YearOnly` leave a date. `Pseudonym` leaves a
-  number made of digits. `Redact` and `Mask` leave only text.
+- `Keep` and `Remove` leave a valid value of any type. `Shift` and `YearOnly` leave a date. `Pseudonym` and
+  `Synthetic` leave a number made of digits, and `Band` leaves the lowest number of the band. `Redact` and `Mask`
+  leave only text.
 - In a record, a method that would not leave a valid value gives way to removing the value. A number that cannot
   become a placeholder is not left readable.
 - In a table plan the same case is an error, raised when the plan is made and not at some later row.
@@ -285,5 +287,4 @@ Text is never passed through unexamined.
 - Made-up card numbers and other identifiers with check digits. No range is set aside for them, so they are
   masked or given a pseudonym for now.
 - A recorder that writes summaries to the audit ledger, for applications that use it.
-- Bands for numbers such as ages.
 - An optional second examination of the result that fails when anything is still found.

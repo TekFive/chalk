@@ -47,7 +47,8 @@ class AnonymizerTest {
     private val person = DataType("Person", null, searchable = false, NormalizationRule.NAME_FOLD)
     private val slow = DataType("Slow", null, searchable = false, NormalizationRule.EXACT)
     private val birth = DataType("Birthdate", null, searchable = false, NormalizationRule.ISO_DATE)
-    private val dataTypes = listOf(badge, card, person, slow, birth)
+    private val age = DataType("Age", null, searchable = false, NormalizationRule.EXACT)
+    private val dataTypes = listOf(badge, card, person, slow, birth, age)
     private val stated = ClassificationSource.Manual("synthetic-admin", now)
 
     private val badgePattern = pattern(badge, "Badge", "B[0-9]{5}")
@@ -179,6 +180,38 @@ class AnonymizerTest {
         val anonymized = anonymizer(profile, recognizers(badgePattern)).anonymize(values, declared(card, values.keys))
 
         assertEquals(mapOf("zip" to "981**-****", "short" to "***"), anonymized.values())
+    }
+
+    @Test
+    fun `an age is put in a band, the oldest share one band, and only the number in a phrase changes`() {
+        val profile = AnonymizationProfile(everythingElse = Treatment(AnonymizationMethod.Band(width = 10, top = 90)))
+        val inText = pattern(age, "Age", "[0-9]+-year-old")
+        val values = mapOf(
+            "age" to "67",
+            "oldest" to "93",
+            "eighties" to "86.5",
+            "years" to "45",
+            "unknown" to "not given",
+            "note" to "She is a 67-year-old retired teacher.",
+        )
+
+        val anonymized = anonymizer(profile, recognizers(inText)).anonymize(
+            values,
+            declared(age, listOf("age", "oldest", "eighties", "years", "unknown")),
+            types = mapOf("years" to ValueType.NUMBER),
+        )
+
+        assertEquals(
+            mapOf(
+                "age" to "60-69",
+                "oldest" to "90+",
+                "eighties" to "80-89",
+                "years" to "40",
+                "unknown" to "[Age]",
+                "note" to "She is a 60-69-year-old retired teacher.",
+            ),
+            anonymized.values(),
+        )
     }
 
     @Test
