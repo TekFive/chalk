@@ -35,19 +35,27 @@ internal class TableAnonymizer(
             "The table has no column named '$scopeColumn' to take each row's scope from."
         }
         val inspection = classifier.inspectTable(table)
+        val cellsByName = table.columns.associate { it.name to it.cells }
         val columns = mutableListOf<ColumnPlan>()
         for (column in inspection.columns) {
             val type = types[column.name] ?: ValueType.TEXT
             columns += if (column.name in trusted) {
                 ColumnPlan(column.name, column.path, ColumnAction.PASS_THROUGH, type, emptySet(), null, null, false)
             } else {
-                plan(column, declared, type)
+                // Every cell is read for this, not a sample. It is one short pattern for each cell.
+                val isDayFirst = DateText.isDayFirst(cellsByName[column.name] ?: emptyList())
+                plan(column, declared, type, isDayFirst)
             }
         }
         return TablePlan(table.path, columns, scopeColumn)
     }
 
-    private fun plan(column: ColumnInspection, declared: ClassifiedData?, type: ValueType): ColumnPlan {
+    private fun plan(
+        column: ColumnInspection,
+        declared: ClassifiedData?,
+        type: ValueType,
+        isDayFirst: Boolean?,
+    ): ColumnPlan {
         val dataTypeIds = LinkedHashSet<UUID>()
         if (declared != null) {
             dataTypeIds += declared.dataTypeIdsAt(column.path)
@@ -77,6 +85,7 @@ internal class TableAnonymizer(
                 method = null,
                 dataTypeId = null,
                 isSampled = column.isSampled,
+                isDayFirst = isDayFirst,
             )
         }
 
@@ -93,6 +102,7 @@ internal class TableAnonymizer(
             method = chosen.method,
             dataTypeId = chosen.dataTypeId,
             isSampled = column.isSampled,
+            isDayFirst = isDayFirst,
         )
     }
 
@@ -154,7 +164,8 @@ internal class TableAnonymizer(
                 replaced += cell
             } else {
                 val scope = scopes?.getOrNull(row)
-                replaced += replacer.replace(method, planned.dataTypeId, cell, planned.type, call, scope)
+                val isDayFirst = planned.isDayFirst
+                replaced += replacer.replace(method, planned.dataTypeId, cell, planned.type, call, scope, isDayFirst)
             }
         }
         return replaced
@@ -166,9 +177,14 @@ internal class TableAnonymizer(
         val places = mutableListOf<CellPlace>()
         val statedByPath = HashMap<String, Set<UUID>>()
         val typesByPath = HashMap<String, ValueType>()
+        val dayFirstByPath = HashMap<String, Boolean>()
         for (column in columns) {
             statedByPath[column.plan.path] = column.plan.dataTypeIds
             typesByPath[column.plan.path] = column.plan.type
+            val isDayFirst = column.plan.isDayFirst
+            if (isDayFirst != null) {
+                dayFirstByPath[column.plan.path] = isDayFirst
+            }
             for ((row, cell) in column.cells.withIndex()) {
                 if (cell != null && cell.isNotBlank()) {
                     parts += ContentPart(column.plan.path, cell, ContentKind.TABLE_CELL)
@@ -178,7 +194,7 @@ internal class TableAnonymizer(
         }
 
         val partScopes = places.map { scopes?.getOrNull(it.row) }
-        val anonymized = anonymizer.rewrite(parts, statedByPath, typesByPath, call, partScopes)
+        val anonymized = anonymizer.rewrite(parts, statedByPath, typesByPath, call, partScopes, dayFirstByPath)
         var replacedCells = 0
         for ((index, part) in anonymized.parts.withIndex()) {
             val place = places[index]

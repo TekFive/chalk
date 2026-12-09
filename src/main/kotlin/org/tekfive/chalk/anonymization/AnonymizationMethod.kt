@@ -178,13 +178,17 @@ sealed class AnonymizationMethod {
      * written back in the form it had. Every date anonymized with the same scope moves by the same number of
      * days, so the time between two events of one person stays true while the dates themselves do not.
      *
-     * A date written as numbers is read month first, unless its first number is above 12 and so can only be a
-     * day: `13/01/2027` is 13 January. With [isDayFirst] it is read day first, unless its second number can only
-     * be a day. Only a date such as `03/04/2027`, where both readings are real dates, depends on the choice.
+     * A date written as numbers, such as `03/04/2027`, can be read two ways. [isDayFirst] says which: true for
+     * 3 April, false for March 4. When it is null the dates decide:
+     *
+     * - A date whose first number is above 12 can only be day first, so `13/01/2027` is 13 January.
+     * - In a table, a column with such a date and none that can only be month first is read day first in every
+     *   row, and the other way round. The table's plan holds the answer.
+     * - Anything else is read month first.
      *
      * A value that is not a date in a form the method reads is redacted.
      */
-    class Shift(val maxDays: Int, val isDayFirst: Boolean = false) : AnonymizationMethod() {
+    class Shift(val maxDays: Int, val isDayFirst: Boolean? = null) : AnonymizationMethod() {
         init {
             require(maxDays >= 1) { "A date must be moved by at least one day." }
         }
@@ -202,7 +206,11 @@ sealed class AnonymizationMethod {
             } else {
                 drawn - maxDays + 1
             }
-            val shifted = DateText.shift(original, days, isDayFirst)
+            var readsDayFirst = context.isDayFirst ?: false
+            if (isDayFirst != null) {
+                readsDayFirst = isDayFirst
+            }
+            val shifted = DateText.shift(original, days, readsDayFirst)
             if (shifted == null) {
                 return context.unreadable()
             }
@@ -402,6 +410,8 @@ internal class MethodContext(
     val scope: String? = null,
     val source: SyntheticValueSource? = null,
     val mapping: AnonymizationMapping? = null,
+    /** How the dates around the value are written as numbers, when a table's plan worked that out. */
+    val isDayFirst: Boolean? = null,
 ) {
     fun requestFor(dataTypeId: UUID, seed: Long, attempt: Int, shape: ValueShape): SyntheticRequest {
         return SyntheticRequest(

@@ -357,6 +357,49 @@ class AnonymizationScenarios : Scenario() {
     }
 
     @Test
+    fun `a column's dates are read the way its unmistakable dates are written, unless the method says how`() {
+        val visits = pipeline("Visit dates", recognizers(DataTypeTemplate.DATE_TIME))
+        val table = TableContent(
+            "Visits",
+            listOf(
+                TableColumn("european", listOf("13/01/2027", "03/04/2027", "25/12/2026")),
+                TableColumn("american", listOf("01/13/2027", "04/03/2027", "12/25/2026")),
+                TableColumn("unclear", listOf("03/04/2027", "05/06/2027", "07/08/2027")),
+            ),
+        )
+        val stated = ClassificationSource.Manual("synthetic-admin", start)
+        val dateTime = id(DataTypeTemplate.DATE_TIME)
+        val declared = ClassifiedData(table.columns.map { FieldClassification("Visits.${it.name}", dateTime, stated) })
+        val key = newKey()
+        val byTheDates = AnonymizationProfile(everythingElse = Treatment(AnonymizationMethod.Shift(maxDays = 30)))
+        val monthFirstStated = AnonymizationProfile(
+            everythingElse = Treatment(AnonymizationMethod.Shift(maxDays = 30, isDayFirst = false)),
+        )
+        val anonymizer = db.transaction { Anonymizer.load(visits, byTheDates, key) }
+        val told = db.transaction { Anonymizer.load(visits, monthFirstStated, key) }
+
+        val plan = anonymizer.plan(table, declared)
+        val moved = anonymizer.anonymize(plan, table).table.columns.associate { it.name to it.cells.map { it ?: "" } }
+        val movedAsTold = told.anonymize(told.plan(table, declared), table).table.columns
+            .single { it.name == "european" }.cells.map { it ?: "" }
+
+        assertEquals(listOf(true, false, null), plan.columns.map { it.isDayFirst })
+        val dayFirst = DateTimeFormatter.ofPattern("dd/MM/uuuu")
+        val monthFirst = DateTimeFormatter.ofPattern("MM/dd/uuuu")
+        val european = moved.getValue("european").map { LocalDate.parse(it, dayFirst) }
+        val american = moved.getValue("american").map { LocalDate.parse(it, monthFirst) }
+        val unclear = moved.getValue("unclear").map { LocalDate.parse(it, monthFirst) }
+        // 13 January to 3 April is 80 days, and back to 25 December is 19. Read alone, 03/04 would be March 4.
+        assertEquals(listOf(80L, -19L), european.drop(1).map { daysBetween(european[0], it) })
+        assertEquals(european, american)
+        // No date of the column says which way it is written, so 03/04, 05/06 and 07/08 are March, May and July.
+        assertEquals(listOf(63L, 126L), unclear.drop(1).map { daysBetween(unclear[0], it) })
+        // Told to read month first, 13/01 can still only be 13 January, and 03/04 is March 4, 50 days later.
+        val january = LocalDate.parse(movedAsTold[0], dayFirst)
+        assertEquals(50L, daysBetween(january, LocalDate.parse(movedAsTold[1], monthFirst)))
+    }
+
+    @Test
     fun `names come from the application's source, identifiers from ranges that belong to nobody, and all restore`() {
         val intake = pipeline("Intake", recognizers(*IN_A_RECORD, DataTypeTemplate.PERSON))
         val profile = AnonymizationProfile(everythingElse = Treatment(AnonymizationMethod.Synthetic))

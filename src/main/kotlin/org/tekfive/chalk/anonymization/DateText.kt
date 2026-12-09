@@ -12,6 +12,10 @@ import java.util.Locale
 internal object DateText {
     private val YEAR = Regex("(?<!\\d)(1[6-9]\\d{2}|2\\d{3})(?!\\d)")
 
+    private val NUMBERS = Regex("(\\d{1,2})[/-](\\d{1,2})[/-]\\d{4}")
+    private const val MONTHS = 12
+    private const val LONGEST_MONTH = 31
+
     private val MONTH_FIRST = formats("MM/dd/uuuu", "M/d/uuuu", "MM-dd-uuuu")
     private val DAY_FIRST = formats("dd/MM/uuuu", "d/M/uuuu", "dd-MM-uuuu")
     private val UNAMBIGUOUS = formats(
@@ -32,6 +36,35 @@ internal object DateText {
         val match = YEAR.find(text)
             ?: return null
         return match.value.toInt()
+    }
+
+    /**
+     * Which way the dates among [texts] are written as numbers. True when one of them can only be day first,
+     * such as 13/01/2027, and none can only be month first. False for the reverse. Null when none says or two
+     * disagree.
+     */
+    fun isDayFirst(texts: List<String?>): Boolean? {
+        var hasDayFirst = false
+        var hasMonthFirst = false
+        for (text in texts) {
+            if (text == null) {
+                continue
+            }
+            val match = NUMBERS.matchEntire(text.trim())
+                ?: continue
+            val first = match.groupValues[1].toInt()
+            val second = match.groupValues[2].toInt()
+            if (first in MONTHS + 1..LONGEST_MONTH && second in 1..MONTHS) {
+                hasDayFirst = true
+            }
+            if (second in MONTHS + 1..LONGEST_MONTH && first in 1..MONTHS) {
+                hasMonthFirst = true
+            }
+        }
+        if (hasDayFirst == hasMonthFirst) {
+            return null
+        }
+        return hasDayFirst
     }
 
     /**

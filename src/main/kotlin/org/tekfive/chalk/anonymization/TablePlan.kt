@@ -35,6 +35,12 @@ class ColumnPlan(
     val dataTypeId: UUID?,
     /** True when the decision was made from some of the column's cells and not all of them. */
     val isSampled: Boolean,
+    /**
+     * Which way the column's dates are written as numbers: true when a cell such as `13/01/2027` can only be day
+     * first and none can only be month first, false for the reverse. Null when no cell says or two disagree,
+     * and then each date is read by itself. A method that states the order is followed in place of this.
+     */
+    val isDayFirst: Boolean? = null,
 ) {
     /** True when the column is left out of the result. */
     val isRemoved: Boolean

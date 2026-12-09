@@ -160,7 +160,8 @@ class Anonymizer(
 
     /**
      * [statedByPath] holds the data types stated for the whole value of every part at a path, and [scopes] the
-     * scope of each part, in the order of [parts].
+     * scope of each part, in the order of [parts]. [dayFirstByPath] says how the dates at a path are written as
+     * numbers, for the paths where that is known.
      */
     internal fun rewrite(
         parts: List<ContentPart>,
@@ -168,6 +169,7 @@ class Anonymizer(
         types: Map<String, ValueType>,
         call: Call,
         scopes: List<String?>,
+        dayFirstByPath: Map<String, Boolean> = emptyMap(),
     ): Anonymized {
         val anonymized = mutableListOf<AnonymizedPart>()
         val gaps = mutableListOf<CoverageGap>()
@@ -175,7 +177,8 @@ class Anonymizer(
         var from = 0
         while (from < parts.size) {
             val to = minOf(from + size, parts.size)
-            val batch = Batch(parts.subList(from, to), scopes.subList(from, to), statedByPath, types, call)
+            val batchScopes = scopes.subList(from, to)
+            val batch = Batch(parts.subList(from, to), batchScopes, statedByPath, types, call, dayFirstByPath)
             rewrite(batch, anonymized, gaps)
             from = to
         }
@@ -211,7 +214,8 @@ class Anonymizer(
                 continue
             }
             val stated = batch.statedByPath[part.path] ?: emptySet()
-            anonymized += rewriter.rewrite(part, findings, stated, type, batch.call, batch.scopes[index])
+            val isDayFirst = batch.dayFirstByPath[part.path]
+            anonymized += rewriter.rewrite(part, findings, stated, type, batch.call, batch.scopes[index], isDayFirst)
         }
     }
 
@@ -246,6 +250,7 @@ class Anonymizer(
         val statedByPath: Map<String, Set<UUID>>,
         val types: Map<String, ValueType>,
         val call: Call,
+        val dayFirstByPath: Map<String, Boolean>,
     )
 
     companion object {

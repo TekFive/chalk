@@ -36,9 +36,10 @@ internal class Replacer(
         type: ValueType,
         call: Call,
         scope: String?,
+        isDayFirst: Boolean? = null,
     ): String? {
         val dataType = dataTypesById[dataTypeId]
-        val context = MethodContext(dataTypeId, dataType, type, key, scope, source, call.mapping)
+        val context = MethodContext(dataTypeId, dataType, type, key, scope, source, call.mapping, isDayFirst)
         val replaced = method.replace(original, context)
         call.count(dataTypeId)
 

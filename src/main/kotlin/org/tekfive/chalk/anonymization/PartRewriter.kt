@@ -77,6 +77,7 @@ internal class PartRewriter(
         type: ValueType,
         call: Call,
         scope: String?,
+        isDayFirst: Boolean? = null,
     ): AnonymizedPart {
         val text = part.text
         val firstFilled = text.indexOfFirst { !it.isWhitespace() }
@@ -108,9 +109,9 @@ internal class PartRewriter(
         val hiddenInside = inside.filter { it.isHidden }
         val wholeChoice = Found.strictest(whole)
         if (wholeChoice != null) {
-            return replaceWhole(part, wholeChoice, whole, hiddenInside, type, call, scope)
+            return replaceWhole(part, wholeChoice, whole, hiddenInside, type, call, scope, isDayFirst)
         }
-        return replaceInside(part, hiddenInside, call, scope)
+        return replaceInside(part, hiddenInside, call, scope, isDayFirst)
     }
 
     private fun wholeValue(dataTypeId: UUID, score: Double, text: String): Found {
@@ -137,6 +138,7 @@ internal class PartRewriter(
         type: ValueType,
         call: Call,
         scope: String?,
+        isDayFirst: Boolean?,
     ): AnonymizedPart {
         var chosen = wholeChoice
         val dataTypeIds = LinkedHashSet<UUID>()
@@ -157,7 +159,7 @@ internal class PartRewriter(
         } else {
             AnonymizationMethod.Remove
         }
-        val replaced = replacer.replace(method, chosen.dataTypeId, part.text, type, call, scope)
+        val replaced = replacer.replace(method, chosen.dataTypeId, part.text, type, call, scope, isDayFirst)
         val newEnd = replaced?.length ?: 0
         val replacement = Replacement(
             dataTypeId = chosen.dataTypeId,
@@ -172,7 +174,13 @@ internal class PartRewriter(
         return AnonymizedPart(part.path, part.kind, part.page, replaced, listOf(replacement))
     }
 
-    private fun replaceInside(part: ContentPart, hidden: List<Found>, call: Call, scope: String?): AnonymizedPart {
+    private fun replaceInside(
+        part: ContentPart,
+        hidden: List<Found>,
+        call: Call,
+        scope: String?,
+        isDayFirst: Boolean?,
+    ): AnonymizedPart {
         val text = part.text
         if (hidden.isEmpty()) {
             return AnonymizedPart(part.path, part.kind, part.page, text, emptyList())
@@ -187,7 +195,8 @@ internal class PartRewriter(
             val original = text.substring(stretch.start, stretch.end)
             // A method for text never removes, so there is always something to put in its place.
             val type = ValueType.TEXT
-            val replaced = replacer.replace(chosen.method, chosen.dataTypeId, original, type, call, scope) ?: ""
+            val made = replacer.replace(chosen.method, chosen.dataTypeId, original, type, call, scope, isDayFirst)
+            val replaced = made ?: ""
             val newStart = rewritten.length
             rewritten.append(replaced)
             replacements += Replacement(
