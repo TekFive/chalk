@@ -310,7 +310,3 @@ Text is never passed through unexamined.
 | `ANONYMIZATION_PSEUDONYM_CHARACTERS` | 8 | Hexadecimal characters in a pseudonym's token. |
 | `ANONYMIZATION_SYNTHETIC_ATTEMPTS` | 5 | Times a synthetic value is asked for before the original gets a pseudonym. |
 | `ANONYMIZATION_COLUMN_WHOLE_PERCENT` | 50 | Percent of a column's examined cells a data type must be the whole value of for the column to be treated as that data type in every row. |
-
-## TODO
-
-- An optional second examination of the result that fails when anything is still found.
