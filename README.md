@@ -1,6 +1,6 @@
 # CHALK
 
-CHALK stands for **C**lassification and **H**ash-chained **A**udit **L**edger for **K**otlin.
+CHALK stands for **C**lassify, **H**ide, **A**udit **L**ibrary for **K**otlin.
 
 A Kotlin library for applications that handle sensitive data. It does three things:
 
