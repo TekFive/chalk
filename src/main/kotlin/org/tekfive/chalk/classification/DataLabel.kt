@@ -12,10 +12,16 @@ class DataLabel(
      * pipeline takes the label's recognizers from its template, so only a person can state a label without one.
      */
     val template: DataLabelTemplate? = null,
+    /**
+     * An optional icon identifier interpreted by the consuming application's icon library, or null when no icon is
+     * set.
+     */
+    var icon: String? = null,
 ) : UuidData() {
     companion object : PolicyTable<DataLabel>("data_labels", ClassificationResources.dataLabel) {
         val name = column(DataLabel::name, maxSize = NAME_MAX_SIZE, caseInsensitive = true).uniqueIndex()
         val description = column(DataLabel::description)
         val template = column(DataLabel::template).uniqueIndex()
+        val icon = column(DataLabel::icon, maxSize = ICON_MAX_SIZE)
     }
 }

@@ -359,6 +359,62 @@ class ClassificationPostgresTest {
     }
 
     @Test
+    fun `a data label and data type persist, update, clear, and record icon changes`() {
+        val (trackedLabel, trackedType) = handle.transaction {
+            val createdLabel = DataLabel.create(DataLabel("CUI", null, icon = "shield-alert"), admin)
+            val createdType = DataType.create(
+                DataType("SSN", null, searchable = true, NormalizationRule.DIGITS, icon = "id-card"),
+                admin,
+            )
+            Pair(createdLabel, createdType)
+        }
+        val (defaultLabel, defaultType) = handle.transaction {
+            val createdLabel = DataLabel.create(DataLabel("Proprietary", null), admin)
+            val createdType = dataType("Badge")
+            Pair(createdLabel, createdType)
+        }
+
+        assertEquals("shield-alert", handle.transaction { DataLabel.findById(trackedLabel.id) }?.icon)
+        assertEquals("id-card", handle.transaction { DataType.findById(trackedType.id) }?.icon)
+        assertNull(handle.transaction { DataLabel.findById(defaultLabel.id) }?.icon)
+        assertNull(handle.transaction { DataType.findById(defaultType.id) }?.icon)
+
+        handle.transaction {
+            trackedLabel.icon = "lock"
+            DataLabel.update(trackedLabel, admin)
+            trackedType.icon = "fingerprint"
+            DataType.update(trackedType, admin)
+        }
+        assertEquals("lock", handle.transaction { DataLabel.findById(trackedLabel.id) }?.icon)
+        assertEquals("fingerprint", handle.transaction { DataType.findById(trackedType.id) }?.icon)
+
+        handle.transaction {
+            trackedLabel.icon = null
+            DataLabel.update(trackedLabel, admin)
+            trackedType.icon = null
+            DataType.update(trackedType, admin)
+        }
+        assertNull(handle.transaction { DataLabel.findById(trackedLabel.id) }?.icon)
+        assertNull(handle.transaction { DataType.findById(trackedType.id) }?.icon)
+
+        val labelHistory = recorder.changes.filter { it.target == DataLabel.resourceOf(trackedLabel) }
+        assertEquals(listOf("create", "update", "update"), labelHistory.map { it.action })
+        assertEquals("shield-alert", labelHistory[0].payload.obj("after")?.string("icon"))
+        assertEquals("shield-alert", labelHistory[1].payload.obj("before")?.string("icon"))
+        assertEquals("lock", labelHistory[1].payload.obj("after")?.string("icon"))
+        assertEquals("lock", labelHistory[2].payload.obj("before")?.string("icon"))
+        assertTrue(labelHistory[2].payload.obj("after")!!["icon"].isNull)
+
+        val typeHistory = recorder.changes.filter { it.target == DataType.resourceOf(trackedType) }
+        assertEquals(listOf("create", "update", "update"), typeHistory.map { it.action })
+        assertEquals("id-card", typeHistory[0].payload.obj("after")?.string("icon"))
+        assertEquals("id-card", typeHistory[1].payload.obj("before")?.string("icon"))
+        assertEquals("fingerprint", typeHistory[1].payload.obj("after")?.string("icon"))
+        assertEquals("fingerprint", typeHistory[2].payload.obj("before")?.string("icon"))
+        assertTrue(typeHistory[2].payload.obj("after")!!["icon"].isNull)
+    }
+
+    @Test
     fun `the policy cannot be changed while no recorder is named`() {
         PolicyChanges.stopRecording()
 

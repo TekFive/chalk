@@ -39,11 +39,11 @@ chain as the recorder.
 
 | Type (File) | Responsibility |
 | --- | --- |
-| `DataType` (DataType.kt) | A data type, its category, whether its values can be searched for in the audit history, its normalization rule, and the template it came from, if any. |
+| `DataType` (DataType.kt) | A data type, its category, whether its values can be searched for in the audit history, its normalization rule, its optional `icon`, and the template it came from, if any. |
 | `DataCategory` (DataCategory.kt) | The fixed list of categories a data type can belong to. |
 | `DataTypeTemplate` (DataTypeTemplate.kt) | The enumeration of templates with everything each one defines, and `install`, which creates data types from them. |
 | `NormalizationRule` (NormalizationRule.kt) | The fixed list of normalization rules and what each does to a value. |
-| `DataLabel` (DataLabel.kt) | A label, and the template it came from, if any. |
+| `DataLabel` (DataLabel.kt) | A label, its optional `icon`, and the template it came from, if any. |
 | `DataLabelTemplate` (DataLabelTemplate.kt) | The enumeration of label templates with the recognizers of each, and `install`, which creates labels from them. |
 | `SensitivityLevel` (SensitivityLevel.kt) | A level: its rank, optional filter, what happens when auditing fails, how long its audit history is kept, and the background colors a screen shows it with. |
 | `SensitivityFilter`, `FilterLogic`, `SetMatch` (SensitivityFilter.kt) | A monotonic tree of `ALL`/`ANY` groups and data-type, label, and category leaves stored as JSONB on a level. |

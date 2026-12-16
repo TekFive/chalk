@@ -30,6 +30,11 @@ class DataType(
     var subjectReference: Boolean = false,
     /** The broad kind of data this is. A data type made from a template starts with the template's category. */
     var category: DataCategory = DataCategory.OTHER,
+    /**
+     * An optional icon identifier interpreted by the consuming application's icon library, or null when no icon is
+     * set.
+     */
+    var icon: String? = null,
 ) : UuidData() {
     companion object : PolicyTable<DataType>("data_types", ClassificationResources.dataType) {
         val name = column(DataType::name, maxSize = NAME_MAX_SIZE, caseInsensitive = true).uniqueIndex()
@@ -39,7 +44,9 @@ class DataType(
         val template = column(DataType::template).uniqueIndex()
         val subjectReference = column(DataType::subjectReference)
         val category = column(DataType::category)
+        val icon = column(DataType::icon, maxSize = ICON_MAX_SIZE)
     }
 }
 
 internal const val NAME_MAX_SIZE = 255
+internal const val ICON_MAX_SIZE = 128
