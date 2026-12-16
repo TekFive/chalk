@@ -55,7 +55,7 @@ abstract class RecordedTable<D : UuidData>(
      * [related] holds values that belong to the row but are stored outside it, such as the rows of a join table.
      * They are recorded with the row's own values.
      */
-    fun create(data: D, actor: ResourceRef, related: Map<String, Any?> = emptyMap()): D {
+    open fun create(data: D, actor: ResourceRef, related: Map<String, Any?> = emptyMap()): D {
         return db {
             val created = super.create(data)
             val after = ChangeValues.with(ChangeValues.of(created, secretNames), related)
@@ -69,7 +69,7 @@ abstract class RecordedTable<D : UuidData>(
      * Records the difference between the stored row and the row after the update. An update that changes nothing
      * is not recorded.
      */
-    fun update(data: D, actor: ResourceRef): D {
+    open fun update(data: D, actor: ResourceRef): D {
         check(data.linkedToDb) { "Cannot update: data has no id" }
         return db {
             val redacted = data.dirtyProperties.filter { it in secretNames }
@@ -93,7 +93,7 @@ abstract class RecordedTable<D : UuidData>(
     }
 
     /** [related] holds the values stored outside the row that are removed with it. */
-    fun delete(data: D, actor: ResourceRef, related: Map<String, Any?> = emptyMap()) {
+    open fun delete(data: D, actor: ResourceRef, related: Map<String, Any?> = emptyMap()) {
         check(data.linkedToDb) { "Cannot delete: data has no id" }
         db {
             val stored = lockStored(data.id)

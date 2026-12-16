@@ -28,7 +28,7 @@ Each source package has a `_package.md` that explains its terms, its types, its 
 | Package | Covers |
 | --- | --- |
 | [`org.tekfive.chalk`](src/main/kotlin/org/tekfive/chalk/_package.md) | How the packages fit together |
-| [`classification`](src/main/kotlin/org/tekfive/chalk/classification/_package.md) | Data types, labels, sensitivity levels, rules, counterparty ratings, and templates |
+| [`classification`](src/main/kotlin/org/tekfive/chalk/classification/_package.md) | Data types, labels, sensitivity levels, filters, counterparty ratings, and templates |
 | [`classification.recognizer`](src/main/kotlin/org/tekfive/chalk/classification/recognizer/_package.md) | How a data type is found: expressions, word lists, and the checks that confirm a match |
 | [`classification.pipeline`](src/main/kotlin/org/tekfive/chalk/classification/pipeline/_package.md) | Examining records, documents, and tables in stages, and publishing a pipeline |
 | [`classification.model`](src/main/kotlin/org/tekfive/chalk/classification/model/_package.md) | Language models that run in Python worker processes |
@@ -64,7 +64,7 @@ repositories {
 Then add CHALK:
 
 ```kotlin
-implementation("com.github.TekFive:chalk:v0.1.1")
+implementation("com.github.TekFive:chalk:v0.2.0")
 ```
 
 CHALK is built on [KEEP](https://github.com/TekFive/keep) and brings it, with Exposed, HikariCP, Tink, ACK, and

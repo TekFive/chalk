@@ -3,7 +3,10 @@ package org.tekfive.chalk.classification
 import com.zaxxer.hikari.HikariConfig
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
@@ -50,29 +53,51 @@ class ClassificationPostgresTest {
         }
     }
 
-    private fun level(name: String, rank: Int, fallback: Boolean = false): SensitivityLevel {
+    private fun level(
+        name: String,
+        rank: Int,
+        fallback: Boolean = false,
+        filter: SensitivityFilter? = null,
+    ): SensitivityLevel {
         return SensitivityLevel.create(
-            SensitivityLevel(name, null, rank, AuditFailureMode.PROCEED, 30, fallback, "#FDE68A", "#78350F"),
+            SensitivityLevel(
+                name,
+                null,
+                rank,
+                AuditFailureMode.PROCEED,
+                30,
+                fallback,
+                "#FDE68A",
+                "#78350F",
+                filter = filter,
+            ),
             admin,
         )
     }
 
-    private fun dataType(name: String): DataType {
-        return DataType.create(DataType(name, null, searchable = false, NormalizationRule.EXACT), admin)
+    private fun dataType(name: String, category: DataCategory = DataCategory.OTHER): DataType {
+        return DataType.create(
+            DataType(name, null, searchable = false, NormalizationRule.EXACT, category = category),
+            admin,
+        )
     }
 
     @Test
-    fun `stored rules decide the level of a combination of data types and labels`() {
+    fun `stored filters decide the level of a combination of data types and labels`() {
         val loaded = handle.transaction {
             val name = dataType("Name")
             val birthdate = dataType("Birthdate")
             val controlled = DataLabel.create(DataLabel("CUI", "Controlled unclassified information"), admin)
             level("Public", rank = 0, fallback = true)
-            val internal = level("Internal", rank = 1)
-            val restricted = level("Restricted", rank = 2)
-            SensitivityRule.define(internal.id, setOf(name.id), emptySet(), admin)
-            SensitivityRule.define(restricted.id, setOf(name.id, birthdate.id), emptySet(), admin)
-            SensitivityRule.define(restricted.id, emptySet(), setOf(controlled.id), admin)
+            level("Internal", rank = 1, filter = SensitivityFilter.dataType(name.id))
+            level(
+                "Restricted",
+                rank = 2,
+                filter = SensitivityFilter.any(
+                    SensitivityFilter.allDataTypes(name.id, birthdate.id),
+                    SensitivityFilter.label(controlled.id),
+                ),
+            )
             Triple(name.id, birthdate.id, controlled.id)
         }
 
@@ -88,13 +113,39 @@ class ClassificationPostgresTest {
     }
 
     @Test
-    fun `a removed rule no longer raises the level`() {
+    fun `category filter stored in postgres matches newly created data types in those categories`() {
+        val (nameId, diagnosisId) = handle.transaction {
+            val name = dataType("Patient Name", DataCategory.DIRECT_IDENTITY)
+            level("Public", rank = 0, fallback = true)
+            level(
+                "HIPAA",
+                rank = 2,
+                filter = SensitivityFilter.all(
+                    SensitivityFilter.anyCategory(DataCategory.DIRECT_IDENTITY, DataCategory.INDIRECT_IDENTITY),
+                    SensitivityFilter.anyCategory(DataCategory.CLINICAL),
+                ),
+            )
+            val diagnosis = dataType("Diagnosis Code", DataCategory.CLINICAL)
+            Pair(name.id, diagnosis.id)
+        }
+
+        val policy = handle.transaction { SensitivityPolicy.load() }
+        val decision = policy.evaluate(setOf(nameId, diagnosisId), emptySet())
+
+        assertEquals("HIPAA", decision.level.name)
+        assertFalse(decision.usedFallback)
+        assertEquals(2, decision.matchedLeaves.size)
+        assertTrue(policy.evaluate(setOf(diagnosisId), emptySet()).usedFallback)
+    }
+
+    @Test
+    fun `clearing a level filter stops raising the level`() {
         val nameId = handle.transaction {
             val name = dataType("Name")
             level("Public", rank = 0, fallback = true)
-            val internal = level("Internal", rank = 1)
-            val rule = SensitivityRule.define(internal.id, setOf(name.id), emptySet(), admin)
-            SensitivityRule.remove(rule, admin)
+            val internal = level("Internal", rank = 1, filter = SensitivityFilter.dataType(name.id))
+            internal.filter = null
+            SensitivityLevel.update(internal, admin)
             name.id
         }
 
@@ -104,18 +155,63 @@ class ClassificationPostgresTest {
     }
 
     @Test
-    fun `a data type a rule requires cannot be deleted`() {
-        val ssn = handle.transaction {
-            val created = DataType.create(DataType("SSN", null, searchable = true, NormalizationRule.DIGITS), admin)
-            val restricted = level("Restricted", rank = 2)
-            SensitivityRule.define(restricted.id, setOf(created.id), emptySet(), admin)
-            created
+    fun `a data type or label referenced in a filter cannot be deleted until removed from the filter`() {
+        val (ssn, controlled, restricted) = handle.transaction {
+            val createdType = DataType.create(
+                DataType("SSN", null, searchable = true, NormalizationRule.DIGITS),
+                admin,
+            )
+            val createdLabel = DataLabel.create(DataLabel("CUI", null), admin)
+            val createdLevel = level(
+                "Restricted",
+                rank = 2,
+                filter = SensitivityFilter.any(
+                    SensitivityFilter.dataType(createdType.id),
+                    SensitivityFilter.label(createdLabel.id),
+                ),
+            )
+            Triple(createdType, createdLabel, createdLevel)
         }
 
         assertThrows(Exception::class.java) { handle.transaction { DataType.delete(ssn, admin) } }
+        assertThrows(Exception::class.java) { handle.transaction { DataLabel.delete(controlled, admin) } }
 
-        val policy = handle.transaction { SensitivityPolicy.load() }
-        assertEquals("Restricted", policy.levelFor(setOf(ssn.id), emptySet()).name)
+        handle.transaction {
+            restricted.filter = null
+            SensitivityLevel.update(restricted, admin)
+            DataType.delete(ssn, admin)
+            DataLabel.delete(controlled, admin)
+        }
+
+        assertNull(handle.transaction { DataType.findById(ssn.id) })
+        assertNull(handle.transaction { DataLabel.findById(controlled.id) })
+    }
+
+    @Test
+    fun `a filter referencing a nonexistent data type or label is rejected and a level with a filter can be deleted`() {
+        assertThrows(Exception::class.java) {
+            handle.transaction {
+                level("Broken Type", rank = 1, filter = SensitivityFilter.dataType(UUID.randomUUID()))
+            }
+        }
+        assertThrows(Exception::class.java) {
+            handle.transaction {
+                level("Broken Label", rank = 1, filter = SensitivityFilter.label(UUID.randomUUID()))
+            }
+        }
+
+        val (ssn, restricted) = handle.transaction {
+            val createdType = dataType("SSN")
+            val createdLevel = level("Restricted", rank = 2, filter = SensitivityFilter.dataType(createdType.id))
+            Pair(createdType, createdLevel)
+        }
+        handle.transaction {
+            SensitivityLevel.delete(restricted, admin)
+            DataType.delete(ssn, admin)
+        }
+
+        assertNull(handle.transaction { SensitivityLevel.findById(restricted.id) })
+        assertNull(handle.transaction { DataType.findById(ssn.id) })
     }
 
     @Test
@@ -175,16 +271,6 @@ class ClassificationPostgresTest {
     }
 
     @Test
-    fun `a rule that lists nothing is rejected`() {
-        assertThrows(IllegalArgumentException::class.java) {
-            handle.transaction {
-                val restricted = level("Restricted", rank = 2)
-                SensitivityRule.define(restricted.id, emptySet(), emptySet(), admin)
-            }
-        }
-    }
-
-    @Test
     fun `each change to a definition is recorded with its actor and gives the policy its next version`() {
         val ssn = handle.transaction {
             DataType.create(DataType("SSN", null, searchable = true, NormalizationRule.DIGITS), admin)
@@ -206,25 +292,37 @@ class ClassificationPostgresTest {
     }
 
     @Test
-    fun `a rule's entry holds the data types and labels it requires, when defined and when removed`() {
-        val (rule, nameId, labelId) = handle.transaction {
+    fun `a level's change history captures filter updates and advances policy version`() {
+        val (restricted, initialFilter, updatedFilter) = handle.transaction {
             val name = dataType("Name")
             val controlled = DataLabel.create(DataLabel("CUI", null), admin)
-            val restricted = level("Restricted", rank = 2)
-            val defined = SensitivityRule.define(restricted.id, setOf(name.id), setOf(controlled.id), admin)
-            Triple(defined, name.id, controlled.id)
+            val first = SensitivityFilter.dataType(name.id)
+            val second = SensitivityFilter.all(
+                SensitivityFilter.dataType(name.id),
+                SensitivityFilter.label(controlled.id),
+            )
+            val created = level("Restricted", rank = 2, filter = first)
+            Triple(created, first, second)
         }
-        // Keep gives a deleted object a new ID, so the target is taken first.
-        val target = SensitivityRule.resourceOf(rule)
-        handle.transaction { SensitivityRule.remove(rule, admin) }
+        val target = SensitivityLevel.resourceOf(restricted)
+        handle.transaction {
+            restricted.filter = updatedFilter
+            SensitivityLevel.update(restricted, admin)
+        }
+        handle.transaction {
+            restricted.filter = null
+            SensitivityLevel.update(restricted, admin)
+        }
 
-        val (defined, removed) = recorder.changes.filter { it.target == target }
-        val after = defined.payload.obj("after")
-        val before = removed.payload.obj("before")
-        assertEquals(listOf(nameId.toString()), after?.array("dataTypeIds")?.items?.map { it.reqString })
-        assertEquals(listOf(labelId.toString()), after?.array("labelIds")?.items?.map { it.reqString })
-        assertEquals(listOf(nameId.toString()), before?.array("dataTypeIds")?.items?.map { it.reqString })
-        assertEquals(listOf(4L, 5L), listOf(defined.policyVersion, removed.policyVersion))
+        val history = recorder.changes.filter { it.target == target }
+        assertEquals(listOf("create", "update", "update"), history.map { it.action })
+        assertEquals(listOf(3L, 4L, 5L), history.map { it.policyVersion })
+        assertEquals(initialFilter, SensitivityFilter.fromJson(history[0].payload.obj("after")!!.obj("filter")!!))
+        assertEquals(initialFilter, SensitivityFilter.fromJson(history[1].payload.obj("before")!!.obj("filter")!!))
+        assertEquals(updatedFilter, SensitivityFilter.fromJson(history[1].payload.obj("after")!!.obj("filter")!!))
+        assertEquals(updatedFilter, SensitivityFilter.fromJson(history[2].payload.obj("before")!!.obj("filter")!!))
+        assertTrue(history[2].payload.obj("after")!!["filter"].isNull)
+        assertEquals(5L, handle.transaction { SensitivityPolicy.load() }.version)
     }
 
     @Test

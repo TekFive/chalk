@@ -1,11 +1,11 @@
 # org.tekfive.chalk.classification
 
 This package lets an organization describe its sensitive data in its own terms. An administrator names the kinds
-of data the system handles, the markings that can be put on an item, and the levels of care data needs. Rules then
-say which combinations of data call for which level. The audit history uses the result to decide how carefully to
-record what happens to data.
+of data the system handles, the markings that can be put on an item, and the levels of care data needs. Each level
+can carry a filter that says which combinations of data types, labels, and categories call for that level. The audit
+history uses the result to decide how carefully to record what happens to data.
 
-Data types, labels, levels, rules, and counterparty ratings are stored in the database and can be changed while the
+Data types, labels, levels, and counterparty ratings are stored in the database and can be changed while the
 system runs. Every change names who made it and is handed to a recorder the application names. The code also holds
 a list of ready-made data types, the templates, which an administrator may add or ignore.
 
@@ -19,10 +19,10 @@ chain as the recorder.
 | --- | --- | --- |
 | Data type | What a piece of sensitive data is. | Social Security number, name, birthdate |
 | Label | A marking on a whole item, whatever it contains. | "This document is CUI" |
-| Sensitivity level | How carefully data must be handled. | Restricted, internal |
-| Rule | A combination of data types and labels that puts data at a level. | Name and birthdate together are restricted |
+| Sensitivity level | How carefully data must be handled, and the filter that chooses it. | Restricted, internal |
+| Filter | A monotonic expression of data types, labels, and categories on a level. | Direct identity and clinical data together are restricted |
 | Counterparty rating | The strictest level something outside the system may be sent. | The billing system may receive restricted data |
-| Policy | The data types, labels, levels, rules, and ratings taken together. | |
+| Policy | The data types, labels, levels, filters, and ratings taken together. | |
 | Policy version | A count of the changes made to the policy. | Version 6 is the policy after its sixth change |
 | Classified data | What is known about one piece of data: its data types by path, its labels, and who or what stated each. | A patient record whose `ssn` a person marked as SSN |
 | Path | A place in a piece of data. | `patient.ssn` |
@@ -45,12 +45,12 @@ chain as the recorder.
 | `NormalizationRule` (NormalizationRule.kt) | The fixed list of normalization rules and what each does to a value. |
 | `DataLabel` (DataLabel.kt) | A label, and the template it came from, if any. |
 | `DataLabelTemplate` (DataLabelTemplate.kt) | The enumeration of label templates with the recognizers of each, and `install`, which creates labels from them. |
-| `SensitivityLevel` (SensitivityLevel.kt) | A level: its rank, what happens when auditing fails, how long its audit history is kept, and the background colors a screen shows it with. |
-| `SensitivityRule`, `SensitivityRuleTerms` (SensitivityRule.kt) | A rule, and the data types and labels it requires. |
+| `SensitivityLevel` (SensitivityLevel.kt) | A level: its rank, optional filter, what happens when auditing fails, how long its audit history is kept, and the background colors a screen shows it with. |
+| `SensitivityFilter`, `FilterLogic`, `SetMatch` (SensitivityFilter.kt) | A monotonic tree of `ALL`/`ANY` groups and data-type, label, and category leaves stored as JSONB on a level. |
 | `ClassifiedData`, `FieldClassification`, `LabelClassification` (ClassifiedData.kt) | The classification of one piece of data, without its values. |
 | `ClassificationSource` (ClassificationSource.kt) | Whether a person or a classifier stated a classification, and when. |
 | `DataClassifier` (DataClassifier.kt) | The contract for anything that examines values and returns their classification. |
-| `SensitivityPolicy` (SensitivityPolicy.kt) | Decides which level applies to a set of data types and labels, and whether a counterparty may receive data at a level. |
+| `SensitivityPolicy`, `SensitivityDecision` (SensitivityPolicy.kt) | Decides which level applies to a set of data types and labels, which leaves matched, and whether a counterparty may receive data at a level. |
 | `CounterpartyRating` (CounterpartyRating.kt) | The strictest level one counterparty may receive. |
 | `PolicyTable`, `PolicyChanges`, `PolicyVersion` (PolicyTable.kt) | The base class of every definition table, where the application names the recorder of policy changes, and the counter each change advances. |
 | `AuditFailureMode` (AuditFailureMode.kt) | The two choices for an operation whose audit entry cannot be held: block or proceed. `strictness` orders them, so an operation over several levels uses the strictest. |
@@ -63,10 +63,9 @@ chain as the recorder.
 | --- | --- | --- |
 | `data_types` | DataType.kt | One row per data type. Names are unique without regard to case, and at most one row points at each template (`template_id`). |
 | `data_labels` | DataLabel.kt | One row per label. Names are unique without regard to case, and at most one row points at each template (`template_id`). |
-| `sensitivity_levels` | SensitivityLevel.kt | One row per level. Ranks are unique, at most one row is the fallback, and both background colors must be `#RRGGBB`. |
-| `sensitivity_rules` | SensitivityRule.kt | One row per rule, pointing at its level. |
-| `sensitivity_rule_data_types` | SensitivityRule.kt | The data types a rule requires. |
-| `sensitivity_rule_labels` | SensitivityRule.kt | The labels a rule requires. |
+| `sensitivity_levels` | SensitivityLevel.kt | One row per level, with its optional `filter` JSONB column. Ranks are unique, at most one row is the fallback, and both background colors must be `#RRGGBB`. |
+| `sensitivity_level_data_types` | SensitivityLevel.kt | Data types referenced by a level's filter, kept in sync to enforce `ON DELETE RESTRICT` on `data_types`. |
+| `sensitivity_level_labels` | SensitivityLevel.kt | Labels referenced by a level's filter, kept in sync to enforce `ON DELETE RESTRICT` on `data_labels`. |
 | `counterparty_ratings` | CounterpartyRating.kt | One row per rated counterparty, pointing at its level. |
 | `classification_policy_version` | PolicyTable.kt | One row holding the current policy version. |
 
@@ -74,20 +73,23 @@ chain as the recorder.
 
 ### How a level is chosen
 
-`SensitivityPolicy.levelFor` takes the data types and labels present in some data and returns one level.
+`SensitivityPolicy.evaluate` takes the data types and labels present in some data and returns a `SensitivityDecision`
+holding the chosen level, the filter leaves that matched, and whether a fallback was used. `levelFor` returns the
+level alone.
 
 ```mermaid
 flowchart TD
-    A[Data types and labels present] --> B{Does any rule match?}
-    B -- yes --> C[Strictest level among the matching rules]
+    A[Data types and labels present] --> B{Does any level's filter match?}
+    B -- yes --> C[Strictest level whose filter matched]
     B -- no --> D{Is a fallback level chosen?}
     D -- yes --> E[The fallback level]
     D -- no --> F[The strictest level defined]
 ```
 
-- A rule matches when the data has every data type and every label the rule lists. Extra types and labels on the
-  data do not stop a match.
-- A level applies when any one of its rules matches.
+- Filters are monotonic: they combine data-type, label, and category leaves with `ALL` and `ANY` groups (up to four
+  nested groups) and never negate a condition. Adding a data type or label can never lower the chosen level.
+- Each leaf checks whether `ANY` or `ALL` of its listed data types, labels, or categories are present. Category
+  leaves match any data type in those categories, including data types added after the filter was saved.
 - A higher `rank` is stricter. Ranks are unique, so two levels never tie.
 - With no fallback chosen, unmatched data gets the strictest level. Data nobody has classified is not treated as
   harmless.
@@ -100,7 +102,8 @@ first.
 
 ```kotlin
 val ssn = DataType.create(DataType("SSN", null, searchable = true, NormalizationRule.DIGITS), actor)
-SensitivityRule.define(restricted.id, setOf(ssn.id), emptySet(), actor)
+restricted.filter = SensitivityFilter.dataType(ssn.id)
+SensitivityLevel.update(restricted, actor)
 ```
 
 - **The application names the recorder.** `PolicyChanges.recordWith` takes a `ChangeRecorder`. With the audit
@@ -110,10 +113,10 @@ SensitivityRule.define(restricted.id, setOf(ssn.id), emptySet(), actor)
   package offers no recorder that discards changes, because a policy that can change without a record cannot
   explain a past decision.
 - Each recorded change advances the policy version by one, in the same transaction as the change.
-- The change carries the version it produced. A rule's change also holds the data types and labels the rule
-  requires.
+- The change carries the version it produced. A level's filter serializes deterministically (with sorted IDs and
+  category names) so change diffs stay stable.
 - `SensitivityPolicy.version` is the version the policy was read at. The data audit writes it on every entry, so
-  the rules behind a past decision can be read back from the change chain.
+  the definitions behind a past decision can be read back from the change chain.
 - `SensitivityPolicy.load` reads the version first and holds off policy changes until its transaction ends, so
   the definitions it reads all belong to that version.
 
@@ -129,19 +132,15 @@ in audit history.
 
 ### A policy is a snapshot
 
-`SensitivityPolicy.load()` reads all levels and rules once. The policy does not see later changes, so a caller that
-must act on current definitions loads a new one.
-
-### Rules do not change
-
-A rule's data types and labels are fixed by `SensitivityRule.define`. To change a rule, remove it and define
-another. A rule that listed nothing would match all data, so `define` rejects it.
+`SensitivityPolicy.load()` reads all levels, data-type categories, and counterparty ratings once. The policy does not
+see later changes, so a caller that must act on current definitions loads a new one.
 
 ### Definitions that are in use cannot be deleted
 
-Foreign keys stop a level, data type, or label from being deleted while a rule refers to it. A rule that lost a
-required data type could never match again, and data would fall to a less strict level without anyone deciding it
-should.
+Creating or updating a `SensitivityLevel` synchronizes the data types and labels referenced by its filter into
+`sensitivity_level_data_types` and `sensitivity_level_labels`. Foreign keys reject filters that point at unknown IDs
+and stop a data type or label from being deleted while a level's filter refers to it. A filter that lost a required
+data type could stop matching, and data would fall to a less strict level without anyone deciding it should.
 
 ### Templates
 
@@ -258,7 +257,7 @@ every data type. A check such as "does this document hold anything that identifi
 | Demographic | 8 | Operational | 1 |
 | Intellectual property | 1 | Telemetry | 1 |
 
-- A category says what data is. It does not say how carefully to handle it. Levels and rules decide that.
+- A category says what data is. It does not say how carefully to handle it. Levels and their filters decide that.
 - The categories are fixed in code. A data type has exactly one.
 - Data classification, legal, security, operational, telemetry, and intellectual property each hold only their
   catch-all template today. A marking such as a CUI banner is a label, not a data type.
@@ -289,9 +288,9 @@ of ready-made labels, each with the recognizers that find its marking on a docum
 - **`CONFIDENTIAL` alone states Proprietary, not Classified.** Businesses print the word on their own documents.
   With a control after it, or with a classification authority block, it states Classified.
 - **A legacy marking is its own label.** FOUO no longer says information is protected, so the label asks for a
-  person's review. An administrator decides with a rule which level it puts a document at.
-- **Rules decide the level.** A label only says the marking is there. `SensitivityRule` says what level a label
-  calls for.
+  person's review. An administrator decides with a level filter which level it puts a document at.
+- **Filters decide the level.** A label only says the marking is there. A level's `SensitivityFilter` says what
+  level a label calls for.
 
 The `pipeline` package describes how markings are found and reported.
 

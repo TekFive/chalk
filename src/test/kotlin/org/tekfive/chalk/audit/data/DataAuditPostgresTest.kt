@@ -35,9 +35,9 @@ import org.tekfive.chalk.classification.ClassifiedData
 import org.tekfive.chalk.classification.DataType
 import org.tekfive.chalk.classification.FieldClassification
 import org.tekfive.chalk.classification.NormalizationRule
+import org.tekfive.chalk.classification.SensitivityFilter
 import org.tekfive.chalk.classification.SensitivityLevel
 import org.tekfive.chalk.classification.SensitivityPolicy
-import org.tekfive.chalk.classification.SensitivityRule
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.update
 import org.junit.jupiter.api.AfterEach
@@ -121,12 +121,25 @@ class DataAuditPostgresTest {
             ssn = DataType.create(DataType("SSN", null, searchable = true, NormalizationRule.DIGITS), admin)
             controlled = DataLabel.create(DataLabel("CUI", null), admin)
             open = level("Public", 0, AuditFailureMode.PROCEED, fallback = true)
-            internal = level("Internal", 1, AuditFailureMode.PROCEED)
-            restricted = level("Restricted", 2, AuditFailureMode.BLOCK)
-            SensitivityRule.define(internal.id, setOf(name.id), emptySet(), admin)
-            SensitivityRule.define(restricted.id, setOf(name.id, birthdate.id), emptySet(), admin)
-            SensitivityRule.define(restricted.id, setOf(ssn.id), emptySet(), admin)
-            SensitivityRule.define(restricted.id, setOf(birthdate.id), setOf(controlled.id), admin)
+            internal = level(
+                "Internal",
+                1,
+                AuditFailureMode.PROCEED,
+                filter = SensitivityFilter.dataType(name.id),
+            )
+            restricted = level(
+                "Restricted",
+                2,
+                AuditFailureMode.BLOCK,
+                filter = SensitivityFilter.any(
+                    SensitivityFilter.allDataTypes(name.id, birthdate.id),
+                    SensitivityFilter.dataType(ssn.id),
+                    SensitivityFilter.all(
+                        SensitivityFilter.dataType(birthdate.id),
+                        SensitivityFilter.label(controlled.id),
+                    ),
+                ),
+            )
             CounterpartyRating.create(CounterpartyRating(trusted.typeId, trusted.id, restricted.id), admin)
             CounterpartyRating.create(CounterpartyRating(limited.typeId, limited.id, internal.id), admin)
         }
@@ -156,8 +169,14 @@ class DataAuditPostgresTest {
         return DataType.create(DataType(name, null, searchable = false, rule), admin)
     }
 
-    private fun level(name: String, rank: Int, mode: AuditFailureMode, fallback: Boolean = false): SensitivityLevel {
-        val level = SensitivityLevel(name, null, rank, mode, null, fallback, "#FDE68A", "#78350F")
+    private fun level(
+        name: String,
+        rank: Int,
+        mode: AuditFailureMode,
+        fallback: Boolean = false,
+        filter: SensitivityFilter? = null,
+    ): SensitivityLevel {
+        val level = SensitivityLevel(name, null, rank, mode, null, fallback, "#FDE68A", "#78350F", filter = filter)
         return SensitivityLevel.create(level, admin)
     }
 

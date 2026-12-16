@@ -5,20 +5,33 @@ import org.tekfive.keep.db.db
 import java.util.UUID
 
 /**
- * The sensitivity levels and rules as they stood when read, used to decide which level applies to data.
+ * The outcome of evaluating a [SensitivityPolicy] against a piece of data.
+ *
+ * [matchedLeaves] lists the leaf filters of [level] that matched, or is empty when [usedFallback] is true.
+ */
+data class SensitivityDecision(
+    val level: SensitivityLevel,
+    val matchedLeaves: List<SensitivityFilter>,
+    /** True when no level filter matched (or classification was incomplete) and the fallback or strictest level was used. */
+    val usedFallback: Boolean,
+)
+
+/**
+ * The sensitivity levels and their filters as they stood when read, used to decide which level applies to data.
  * It does not see later changes; load a new one after the definitions change.
  */
 class SensitivityPolicy(
     levels: List<SensitivityLevel>,
-    private val rules: List<SensitivityRuleTerms>,
+    private val dataTypeCategories: Map<UUID, DataCategory> = emptyMap(),
     /** The policy version these definitions were read at. */
     val version: Long = 0,
     ratings: List<CounterpartyRating> = emptyList(),
 ) {
     private val levelsById = levels.associateBy { it.id }
+    private val levelsByRankDesc = levels.sortedByDescending { it.rank }
     private val ratedLevelIds = ratings.associate { it.counterparty to it.levelId }
     private val fallbackLevel = levels.firstOrNull { it.fallback }
-    private val strictestLevel = levels.maxByOrNull { it.rank }
+    private val strictestLevel = levelsByRankDesc.firstOrNull()
 
     /**
      * The level with the highest rank, used for data whose classification is not known.
@@ -29,32 +42,37 @@ class SensitivityPolicy(
         get() = checkNotNull(strictestLevel) { "No sensitivity level is defined." }
 
     /**
-     * Returns the strictest level with a rule that [dataTypeIds] and [labelIds] satisfy.
+     * Evaluates the policy against [dataTypeIds] and [labelIds], returning the strictest matching level and its
+     * matched leaf filters. Falls back to the fallback level, or to [strictest] when no fallback is chosen.
+     *
+     * @throws IllegalStateException if no sensitivity level is defined.
+     */
+    fun evaluate(dataTypeIds: Set<UUID>, labelIds: Set<UUID>): SensitivityDecision {
+        for (level in levelsByRankDesc) {
+            val filter = level.filter ?:
+                continue
+            val matched = filter.matchedLeaves(dataTypeIds, labelIds, dataTypeCategories)
+            if (matched.isNotEmpty()) {
+                return SensitivityDecision(level = level, matchedLeaves = matched, usedFallback = false)
+            }
+        }
+
+        if (fallbackLevel != null) {
+            return SensitivityDecision(level = fallbackLevel, matchedLeaves = emptyList(), usedFallback = true)
+        }
+
+        // With no fallback chosen, unmatched data gets the strictest handling instead of the weakest.
+        val strictest = checkNotNull(strictestLevel) { "No sensitivity level is defined." }
+        return SensitivityDecision(level = strictest, matchedLeaves = emptyList(), usedFallback = true)
+    }
+
+    /**
+     * Returns the strictest level whose filter [dataTypeIds] and [labelIds] satisfy.
      *
      * @throws IllegalStateException if no sensitivity level is defined.
      */
     fun levelFor(dataTypeIds: Set<UUID>, labelIds: Set<UUID>): SensitivityLevel {
-        var matched: SensitivityLevel? = null
-        for (rule in rules) {
-            if (!dataTypeIds.containsAll(rule.dataTypeIds) || !labelIds.containsAll(rule.labelIds)) {
-                continue
-            }
-            val level = levelsById[rule.levelId]
-            checkNotNull(level) { "Sensitivity rule refers to unknown level ${rule.levelId}." }
-            if (matched == null || level.rank > matched.rank) {
-                matched = level
-            }
-        }
-        if (matched != null) {
-            return matched
-        }
-
-        if (fallbackLevel != null) {
-            return fallbackLevel
-        }
-
-        // With no fallback chosen, unmatched data gets the strictest handling instead of the weakest.
-        return checkNotNull(strictestLevel) { "No sensitivity level is defined." }
+        return evaluate(dataTypeIds, labelIds).level
     }
 
     /**
@@ -78,11 +96,14 @@ class SensitivityPolicy(
             return db {
                 // Read first: it holds off policy changes, so everything read after it belongs to this version.
                 val version = PolicyVersion.current()
+                val levels = SensitivityLevel.findAll()
+                val dataTypeCategories = DataType.findAll().associate { it.id to it.category }
+                val ratings = CounterpartyRating.findAll()
                 SensitivityPolicy(
-                    SensitivityLevel.findAll(),
-                    SensitivityRule.findAllTerms(),
-                    version,
-                    CounterpartyRating.findAll(),
+                    levels = levels,
+                    dataTypeCategories = dataTypeCategories,
+                    version = version,
+                    ratings = ratings,
                 )
             }
         }

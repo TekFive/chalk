@@ -32,9 +32,9 @@ import org.tekfive.chalk.classification.DataLabel
 import org.tekfive.chalk.classification.DataLabelTemplate
 import org.tekfive.chalk.classification.DataType
 import org.tekfive.chalk.classification.DataTypeTemplate
+import org.tekfive.chalk.classification.SensitivityFilter
 import org.tekfive.chalk.classification.SensitivityLevel
 import org.tekfive.chalk.classification.SensitivityPolicy
-import org.tekfive.chalk.classification.SensitivityRule
 import org.tekfive.chalk.classification.model.ClassificationModel
 import org.tekfive.chalk.classification.pipeline.ClassificationPipeline
 import org.tekfive.chalk.classification.pipeline.PipelineClassifier
@@ -217,18 +217,33 @@ abstract class Scenario {
     ): SensitivityLevel {
         val typeIds = dataTypes.map { dataType(it).id }
         val labelIds = labels.map { label(it).id }
+        val filterParts = mutableListOf<SensitivityFilter>()
+        if (typeIds.isNotEmpty()) {
+            filterParts.add(SensitivityFilter.anyDataType(typeIds))
+        }
+        if (labelIds.isNotEmpty()) {
+            filterParts.add(SensitivityFilter.anyLabel(labelIds))
+        }
+        val filter = when (filterParts.size) {
+            0 -> null
+            1 -> filterParts.single()
+            else -> SensitivityFilter.any(filterParts)
+        }
         return db.transaction {
             val rank = SensitivityLevel.findAll().maxOf { it.rank } + 1
             val mode = AuditFailureMode.BLOCK
-            val level = SensitivityLevel(name, null, rank, mode, retentionDays, false, "#FECACA", "#7F1D1D")
-            val created = SensitivityLevel.create(level, admin)
-            for (typeId in typeIds) {
-                SensitivityRule.define(created.id, setOf(typeId), emptySet(), admin)
-            }
-            for (labelId in labelIds) {
-                SensitivityRule.define(created.id, emptySet(), setOf(labelId), admin)
-            }
-            created
+            val level = SensitivityLevel(
+                name,
+                null,
+                rank,
+                mode,
+                retentionDays,
+                false,
+                "#FECACA",
+                "#7F1D1D",
+                filter = filter,
+            )
+            SensitivityLevel.create(level, admin)
         }
     }
 

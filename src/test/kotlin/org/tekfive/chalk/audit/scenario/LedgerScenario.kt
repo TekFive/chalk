@@ -38,9 +38,9 @@ import org.tekfive.chalk.classification.DataLabel
 import org.tekfive.chalk.classification.DataType
 import org.tekfive.chalk.classification.FieldClassification
 import org.tekfive.chalk.classification.NormalizationRule
+import org.tekfive.chalk.classification.SensitivityFilter
 import org.tekfive.chalk.classification.SensitivityLevel
 import org.tekfive.chalk.classification.SensitivityPolicy
-import org.tekfive.chalk.classification.SensitivityRule
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.tekfive.keep.db.DatabaseHandle
@@ -197,12 +197,27 @@ abstract class LedgerScenario {
             birthYear = dataType("Birth year", NormalizationRule.EXACT)
             cui = DataLabel.create(DataLabel("CUI", "Applied to a whole document or record"), admin1)
             internal = level("Internal", 0, AuditFailureMode.PROCEED, fallback = true)
-            sensitive = level("Sensitive", 1, AuditFailureMode.BLOCK)
-            restricted = level("Restricted", 2, AuditFailureMode.BLOCK)
-            SensitivityRule.define(restricted.id, setOf(ssn.id), emptySet(), admin1)
-            SensitivityRule.define(restricted.id, setOf(mrn.id), setOf(cui.id), admin1)
-            SensitivityRule.define(sensitive.id, setOf(name.id, birthdate.id), emptySet(), admin1)
-            SensitivityRule.define(sensitive.id, setOf(diagnosis.id), emptySet(), admin1)
+            sensitive = level(
+                "Sensitive",
+                1,
+                AuditFailureMode.BLOCK,
+                filter = SensitivityFilter.any(
+                    SensitivityFilter.allDataTypes(name.id, birthdate.id),
+                    SensitivityFilter.dataType(diagnosis.id),
+                ),
+            )
+            restricted = level(
+                "Restricted",
+                2,
+                AuditFailureMode.BLOCK,
+                filter = SensitivityFilter.any(
+                    SensitivityFilter.dataType(ssn.id),
+                    SensitivityFilter.all(
+                        SensitivityFilter.dataType(mrn.id),
+                        SensitivityFilter.label(cui.id),
+                    ),
+                ),
+            )
             rate(billing, restricted)
             researchRating = rate(research, sensitive)
             rate(summarizer, sensitive)
@@ -214,8 +229,14 @@ abstract class LedgerScenario {
         return DataType.create(DataType(name, null, searchable, rule), admin1)
     }
 
-    private fun level(name: String, rank: Int, mode: AuditFailureMode, fallback: Boolean = false): SensitivityLevel {
-        val level = SensitivityLevel(name, null, rank, mode, 30, fallback, "#FDE68A", "#78350F")
+    private fun level(
+        name: String,
+        rank: Int,
+        mode: AuditFailureMode,
+        fallback: Boolean = false,
+        filter: SensitivityFilter? = null,
+    ): SensitivityLevel {
+        val level = SensitivityLevel(name, null, rank, mode, 30, fallback, "#FDE68A", "#78350F", filter = filter)
         return SensitivityLevel.create(level, admin1)
     }
 

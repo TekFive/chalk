@@ -13,7 +13,8 @@ import org.tekfive.chalk.classification.CounterpartyRating
 import org.tekfive.chalk.classification.DataType
 import org.tekfive.chalk.classification.FieldClassification
 import org.tekfive.chalk.classification.NormalizationRule
-import org.tekfive.chalk.classification.SensitivityRule
+import org.tekfive.chalk.classification.SensitivityFilter
+import org.tekfive.chalk.classification.SensitivityLevel
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
@@ -88,7 +89,13 @@ class PolicyScenariosPostgresTest : LedgerScenario() {
         send(g3, billing, run101, "name", "birthdate")
         send(g3, billing, run101, "name", "birthdate", "ssn")
         at("13:00")
-        handle.transaction { SensitivityRule.define(sensitive.id, setOf(name.id), emptySet(), admin2) }
+        handle.transaction {
+            sensitive.filter = SensitivityFilter.any(
+                SensitivityFilter.dataType(name.id),
+                SensitivityFilter.dataType(diagnosis.id),
+            )
+            SensitivityLevel.update(sensitive, admin2)
+        }
         at("13:05")
         send(g3, billing, run101, "name")
         relay()

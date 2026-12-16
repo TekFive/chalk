@@ -14,7 +14,7 @@ happens to a piece of data.
 | --- | --- |
 | [`anonymization`](anonymization/_package.md) | Hiding the sensitive data a pipeline finds in content, by a method the application chooses for each data type. |
 | [`audit`](audit/_package.md) | The audit ledger: hash-linked chains of entries, the stage and relay that fill them, verification, checkpoints, and pruning. |
-| [`classification`](classification/_package.md) | Data types, labels, sensitivity levels, and the rules that choose a level, plus the pipelines that find sensitive data in content. |
+| [`classification`](classification/_package.md) | Data types, labels, sensitivity levels, and the filters that choose a level, plus the pipelines that find sensitive data in content. |
 | [`resource`](resource/_package.md) | Names for the things a record can be about, and a table whose every change must say who made it. |
 
 ## Architecture

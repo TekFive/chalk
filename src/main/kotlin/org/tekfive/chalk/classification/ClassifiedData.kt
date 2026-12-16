@@ -64,11 +64,20 @@ class ClassifiedData(
         return ClassifiedData(fields.filter { it.path in paths }, labels, isComplete)
     }
 
+    /** The level and matching filter leaves for the data as a whole. */
+    fun evaluate(policy: SensitivityPolicy): SensitivityDecision {
+        if (!isComplete) {
+            return SensitivityDecision(
+                level = policy.strictest,
+                matchedLeaves = emptyList(),
+                usedFallback = true,
+            )
+        }
+        return policy.evaluate(dataTypeIds, labelIds)
+    }
+
     /** The level the data as a whole must be handled at. */
     fun level(policy: SensitivityPolicy): SensitivityLevel {
-        if (!isComplete) {
-            return policy.strictest
-        }
-        return policy.levelFor(dataTypeIds, labelIds)
+        return evaluate(policy).level
     }
 }

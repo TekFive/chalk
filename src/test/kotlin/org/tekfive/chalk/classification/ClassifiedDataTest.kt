@@ -1,6 +1,8 @@
 package org.tekfive.chalk.classification
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.time.Instant
 import java.util.UUID
@@ -13,19 +15,31 @@ class ClassifiedDataTest {
     private val birthdate = UUID.randomUUID()
     private val ssn = UUID.randomUUID()
 
-    private val public = level("Public", rank = 0, fallback = true)
-    private val internal = level("Internal", rank = 1)
-    private val restricted = level("Restricted", rank = 2)
-    private val policy = SensitivityPolicy(
-        listOf(public, internal, restricted),
-        listOf(
-            SensitivityRuleTerms(internal.id, setOf(name), emptySet()),
-            SensitivityRuleTerms(restricted.id, setOf(name, birthdate), emptySet()),
-        ),
-    )
+    private val internalFilter = SensitivityFilter.dataType(name)
+    private val restrictedFilter = SensitivityFilter.allDataTypes(name, birthdate)
 
-    private fun level(name: String, rank: Int, fallback: Boolean = false): SensitivityLevel {
-        val level = SensitivityLevel(name, null, rank, AuditFailureMode.BLOCK, null, fallback, "#FDE68A", "#78350F")
+    private val public = level("Public", rank = 0, fallback = true)
+    private val internal = level("Internal", rank = 1, filter = internalFilter)
+    private val restricted = level("Restricted", rank = 2, filter = restrictedFilter)
+    private val policy = SensitivityPolicy(listOf(public, internal, restricted))
+
+    private fun level(
+        name: String,
+        rank: Int,
+        fallback: Boolean = false,
+        filter: SensitivityFilter? = null,
+    ): SensitivityLevel {
+        val level = SensitivityLevel(
+            name,
+            null,
+            rank,
+            AuditFailureMode.BLOCK,
+            null,
+            fallback,
+            "#FDE68A",
+            "#78350F",
+            filter = filter,
+        )
         level.linkToDB(UUID.randomUUID())
         return level
     }
@@ -50,6 +64,10 @@ class ClassifiedDataTest {
         )
         assertEquals(internal, manual.level(policy))
         assertEquals(restricted, merged.level(policy))
+        val decision = merged.evaluate(policy)
+        assertEquals(restricted, decision.level)
+        assertFalse(decision.usedFallback)
+        assertEquals(listOf(restrictedFilter), decision.matchedLeaves)
     }
 
     @Test
@@ -60,6 +78,11 @@ class ClassifiedDataTest {
         assertEquals(public, nothingFound.level(policy))
         assertEquals(restricted, notExamined.level(policy))
         assertEquals(false, nothingFound.merge(notExamined).isComplete)
+
+        val incompleteDecision = notExamined.evaluate(policy)
+        assertEquals(restricted, incompleteDecision.level)
+        assertTrue(incompleteDecision.usedFallback)
+        assertEquals(emptyList<SensitivityFilter>(), incompleteDecision.matchedLeaves)
     }
 
     @Test

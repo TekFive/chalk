@@ -12,16 +12,15 @@ object ClassificationSchema {
         DataType,
         DataLabel,
         SensitivityLevel,
-        SensitivityRule,
-        SensitivityRuleDataTypes,
-        SensitivityRuleLabels,
+        SensitivityLevelDataTypes,
+        SensitivityLevelLabels,
         CounterpartyRating,
         PolicyVersions,
     )
 
     private object InitialTables : Migration {
         override val version = 1L
-        override val name = "Create data types, labels, sensitivity levels, rules, and counterparty ratings"
+        override val name = "Create data types, labels, sensitivity levels, and counterparty ratings"
 
         override fun apply(tx: JdbcTransaction) {
             // Names are CITEXT columns, so "SSN" and "ssn" cannot both be defined.

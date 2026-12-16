@@ -15,9 +15,9 @@ import org.tekfive.keep.data.UuidData
 import org.tekfive.keep.db.db
 
 /**
- * A table whose rows decide how data is handled: data types, labels, sensitivity levels, rules, and counterparty
- * ratings. Every change to one names who made it, gives the policy its next version, and is handed to
- * [PolicyChanges] with that version.
+ * A table whose rows decide how data is handled: data types, labels, sensitivity levels, and counterparty ratings.
+ * Every change to one names who made it, gives the policy its next version, and is handed to [PolicyChanges] with
+ * that version.
  */
 abstract class PolicyTable<D : UuidData>(
     name: String,
