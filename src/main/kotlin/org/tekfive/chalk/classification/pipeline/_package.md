@@ -29,7 +29,7 @@ package, or asks a language model through the `model` package.
 
 | Type (File) | Responsibility |
 | --- | --- |
-| `ClassificationPipeline` (ClassificationPipeline.kt) | A pipeline and its context settings. |
+| `ClassificationPipeline` (ClassificationPipeline.kt) | A pipeline, its context settings, its optional `icon`, and whether it is the default pipeline (`findDefault`, `setDefault`). |
 | `PipelineStage`, `PipelineStageDataTypes` (PipelineStage.kt) | A stage, its kind, its model, and the data types it lists. |
 | `StageKind` (StageKind.kt) | The two kinds of stage. |
 | `PipelineDefinition`, `StageDefinition`, `StageDataType`, `StageLabel`, `StageModel`, `StageModelLabel` (PipelineDefinition.kt) | The frozen form of a pipeline that a version stores. |
@@ -55,7 +55,7 @@ package, or asks a language model through the `model` package.
 
 | Table name | Code | Description |
 | --- | --- | --- |
-| `classification_pipelines` | ClassificationPipeline.kt | One row per pipeline. Names are unique without regard to case. |
+| `classification_pipelines` | ClassificationPipeline.kt | One row per pipeline. Names are unique without regard to case, and at most one row may have `default_pipeline` set. |
 | `classification_pipeline_stages` | PipelineStage.kt | One row per stage. Positions are unique within a pipeline. A stage names a model exactly when its kind is model. |
 | `classification_pipeline_stage_data_types` | PipelineStage.kt | The data types a stage lists. No rows means every data type the stage can look for. |
 | `classification_pipeline_versions` | PipelineVersion.kt | One row per version: its number, status, digest, definition as text, and published/archived timestamps. At most one draft and one published version per pipeline. |

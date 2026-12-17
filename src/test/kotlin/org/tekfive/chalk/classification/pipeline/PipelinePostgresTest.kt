@@ -800,4 +800,66 @@ class PipelinePostgresTest {
         }
         assertEquals(0, handle.transaction { PipelineVersion.findByPipeline(pipelineC.id).size })
     }
+
+    @Test
+    fun `a classification pipeline defaults icon to null, saves it on create, updates, and clears it`() {
+        val (withIcon, withoutIcon) = handle.transaction {
+            val first = ClassificationPipeline.create(ClassificationPipeline("Intake", null, icon = "workflow"))
+            val second = ClassificationPipeline.create(ClassificationPipeline("Archive", null))
+            Pair(first, second)
+        }
+
+        assertEquals("workflow", handle.transaction { ClassificationPipeline.findById(withIcon.id) }?.icon)
+        assertNull(handle.transaction { ClassificationPipeline.findById(withoutIcon.id) }?.icon)
+
+        handle.transaction {
+            withIcon.icon = "shield-check"
+            ClassificationPipeline.update(withIcon)
+        }
+        assertEquals("shield-check", handle.transaction { ClassificationPipeline.findById(withIcon.id) }?.icon)
+
+        handle.transaction {
+            withIcon.icon = null
+            ClassificationPipeline.update(withIcon)
+        }
+        assertNull(handle.transaction { ClassificationPipeline.findById(withIcon.id) }?.icon)
+    }
+
+    @Test
+    fun `defaultPipeline defaults to false, switches via setDefault, and allows at most one default in the database`() {
+        val (first, second) = handle.transaction {
+            val a = ClassificationPipeline.create(ClassificationPipeline("Intake", null))
+            val b = ClassificationPipeline.create(ClassificationPipeline("Review", null))
+            Pair(a, b)
+        }
+
+        assertEquals(false, first.defaultPipeline)
+        assertEquals(false, second.defaultPipeline)
+        assertNull(handle.transaction { ClassificationPipeline.findDefault() })
+
+        val setFirst = handle.transaction { ClassificationPipeline.setDefault(first) }
+        assertEquals(true, setFirst.defaultPipeline)
+        assertEquals(first.id, handle.transaction { ClassificationPipeline.findDefault() }?.id)
+
+        // Setting the same pipeline again stays idempotent.
+        val setFirstAgain = handle.transaction { ClassificationPipeline.setDefault(first) }
+        assertEquals(first.id, setFirstAgain.id)
+        assertEquals(true, setFirstAgain.defaultPipeline)
+
+        // Switching to a second pipeline clears the first atomically.
+        val setSecond = handle.transaction { ClassificationPipeline.setDefault(second) }
+        val reloadedFirst = handle.transaction { ClassificationPipeline.findById(first.id) }
+            ?: error("First pipeline is missing")
+        assertEquals(true, setSecond.defaultPipeline)
+        assertEquals(false, reloadedFirst.defaultPipeline)
+        assertEquals(second.id, handle.transaction { ClassificationPipeline.findDefault() }?.id)
+
+        // Direct insert with defaultPipeline = true while another default exists is rejected by PostgreSQL.
+        assertThrows(Exception::class.java) {
+            handle.transaction {
+                ClassificationPipeline.create(ClassificationPipeline("Duplicate Default", null, defaultPipeline = true))
+            }
+        }
+        assertEquals(second.id, handle.transaction { ClassificationPipeline.findDefault() }?.id)
+    }
 }
