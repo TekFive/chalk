@@ -10,9 +10,9 @@ import org.tekfive.keep.migration.MigrationRunner
 object PipelineSchema {
     val tables: List<Table> = listOf(
         ClassificationPipeline,
+        PipelineVersion,
         PipelineStage,
         PipelineStageDataTypes,
-        PipelineVersion,
         CachedFindings,
     )
 

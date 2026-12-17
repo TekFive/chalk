@@ -3,10 +3,12 @@ package org.tekfive.chalk.classification.pipeline
 import org.jetbrains.exposed.v1.core.ReferenceOption
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.greaterEq
 import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.isNull
-import org.jetbrains.exposed.v1.core.neq
+import org.jetbrains.exposed.v1.core.lessEq
 import org.jetbrains.exposed.v1.core.or
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.tekfive.jfk.Json
 import org.tekfive.keep.data.UuidData
 import org.tekfive.keep.data.UuidDataTable
@@ -20,10 +22,10 @@ import java.util.HexFormat
 import java.util.UUID
 
 /**
- * A version of a pipeline in its lifecycle: [PipelineVersionStatus.DRAFT], [PipelineVersionStatus.PUBLISHED], or
- * [PipelineVersionStatus.ARCHIVED]. Classification always runs a published or archived version, never a draft, and
- * each classification it produces carries the version's [digest], so the exact recognizers behind a past result
- * can be read back.
+ * One version of a [ClassificationPipeline] in its lifecycle: [PipelineVersionStatus.DRAFT],
+ * [PipelineVersionStatus.PUBLISHED], or [PipelineVersionStatus.ARCHIVED]. Each version owns its context settings and
+ * [PipelineStage] rows. While in draft those settings and stages are editable; publishing validates and freezes them
+ * into [definition] with its SHA-256 [digest] and locks the version permanently.
  */
 class PipelineVersion(
     val pipelineId: UUID,
@@ -31,29 +33,54 @@ class PipelineVersion(
     val number: Int,
     /** Where this version sits in its lifecycle. */
     var status: PipelineVersionStatus,
-    /** The SHA-256 of [definition] in hex. */
-    var digest: String,
-    /** A [PipelineDefinition] as JSON text. The digest covers these exact characters. */
-    var definition: String,
+    /** How many words before a match are searched for a data type's context terms. */
+    var contextWindow: Int = DEFAULT_CONTEXT_WINDOW,
+    /** Added to a match's score when a context term is found. */
+    var contextBoost: Double = DEFAULT_CONTEXT_BOOST,
+    /** The least score a match has once a context term is found. */
+    var contextFloor: Double = DEFAULT_CONTEXT_FLOOR,
+    /** The SHA-256 of [definition] in hex. Null while [status] is [PipelineVersionStatus.DRAFT]. */
+    var digest: String? = null,
+    /** A [PipelineDefinition] as JSON text. The digest covers these exact characters. Null while draft. */
+    var definition: String? = null,
     var publishedAt: Instant? = null,
     var archivedAt: Instant? = null,
 ) : UuidData() {
     /**
-     * @throws IllegalStateException if the stored definition no longer matches the digest, which means the row
-     * was changed outside version management.
+     * Parses the frozen [PipelineDefinition] of a published or archived version after verifying its [digest].
+     *
+     * @throws IllegalStateException if this version is a draft, lacks a stored definition or digest, or its stored
+     * definition no longer matches its digest.
      */
     fun read(): PipelineDefinition {
-        check(digestOf(definition) == digest) { "Pipeline version $id does not match its digest." }
-        return PipelineDefinition.fromJson(Json.parse(definition).reqObj)
+        check(status != PipelineVersionStatus.DRAFT) {
+            "A draft pipeline version has no frozen definition until it is published."
+        }
+        val storedDefinition = checkNotNull(definition) {
+            "Pipeline version $id has no stored definition."
+        }
+        val storedDigest = checkNotNull(digest) {
+            "Pipeline version $id has no stored digest."
+        }
+        check(digestOf(storedDefinition) == storedDigest) {
+            "Pipeline version $id does not match its digest."
+        }
+        return PipelineDefinition.fromJson(Json.parse(storedDefinition).reqObj)
     }
 
     companion object : UuidDataTable<PipelineVersion>("classification_pipeline_versions") {
+        const val DEFAULT_CONTEXT_WINDOW = 5
+        const val DEFAULT_CONTEXT_BOOST = 0.35
+        const val DEFAULT_CONTEXT_FLOOR = 0.4
         private const val DIGEST_SIZE = 64
 
         // A pipeline that has versions cannot be deleted: audit entries name those versions by digest.
         val pipelineId = fkey(PipelineVersion::pipelineId, ClassificationPipeline, onDelete = ReferenceOption.RESTRICT)
         val number = column(PipelineVersion::number)
         val status = column(PipelineVersion::status)
+        val contextWindow = column(PipelineVersion::contextWindow)
+        val contextBoost = column(PipelineVersion::contextBoost)
+        val contextFloor = column(PipelineVersion::contextFloor)
         val digest = column(PipelineVersion::digest, maxSize = DIGEST_SIZE).index()
         val definition = column(PipelineVersion::definition)
         val publishedAt = column(PipelineVersion::publishedAt)
@@ -67,10 +94,35 @@ class PipelineVersion(
             uniqueIndex("classification_pipeline_versions_one_published_ix", pipelineId) {
                 status eq PipelineVersionStatus.PUBLISHED
             }
+            check("classification_pipeline_versions_context_window_check") { contextWindow greaterEq 0 }
+            check("classification_pipeline_versions_context_boost_check") {
+                (contextBoost greaterEq 0.0) and (contextBoost lessEq 1.0)
+            }
+            check("classification_pipeline_versions_context_floor_check") {
+                (contextFloor greaterEq 0.0) and (contextFloor lessEq 1.0)
+            }
             check("classification_pipeline_versions_status_timestamps_check") {
-                ((status eq PipelineVersionStatus.DRAFT) and publishedAt.isNull() and archivedAt.isNull()) or
-                    ((status eq PipelineVersionStatus.PUBLISHED) and publishedAt.isNotNull() and archivedAt.isNull()) or
-                    ((status eq PipelineVersionStatus.ARCHIVED) and publishedAt.isNotNull() and archivedAt.isNotNull())
+                (
+                    (status eq PipelineVersionStatus.DRAFT) and
+                        digest.isNull() and
+                        definition.isNull() and
+                        publishedAt.isNull() and
+                        archivedAt.isNull()
+                    ) or
+                    (
+                        (status eq PipelineVersionStatus.PUBLISHED) and
+                            digest.isNotNull() and
+                            definition.isNotNull() and
+                            publishedAt.isNotNull() and
+                            archivedAt.isNull()
+                        ) or
+                    (
+                        (status eq PipelineVersionStatus.ARCHIVED) and
+                            digest.isNotNull() and
+                            definition.isNotNull() and
+                            publishedAt.isNotNull() and
+                            archivedAt.isNotNull()
+                        )
             }
         }
 
@@ -109,7 +161,7 @@ class PipelineVersion(
         fun findByDigest(digest: String): PipelineVersion? {
             return db {
                 val matches = findWhere(
-                    (PipelineVersion.digest eq digest) and (status neq PipelineVersionStatus.DRAFT),
+                    (PipelineVersion.digest eq digest) and publishedAt.isNotNull(),
                 )
                 var earliest: PipelineVersion? = null
                 var earliestPublishedAt: Instant? = null
@@ -126,83 +178,100 @@ class PipelineVersion(
         }
 
         /**
-         * Creates a new draft version for [pipeline] holding [definition] (by default frozen from [pipeline]'s
-         * current stages). A pipeline may hold at most one draft at a time.
+         * Creates a blank draft version for [pipeline] with the given context settings. A pipeline may hold at most
+         * one draft at a time.
          *
-         * @throws IllegalStateException if [pipeline] already has a draft version.
-         * @throws IllegalArgumentException if [definition] belongs to a different pipeline.
+         * @throws IllegalStateException if [pipeline] has not been persisted or already has a draft version.
+         * @throws IllegalArgumentException if any context setting is out of range.
          */
         fun createDraft(
             pipeline: ClassificationPipeline,
-            definition: PipelineDefinition = PipelineDefinition.of(pipeline),
+            contextWindow: Int = DEFAULT_CONTEXT_WINDOW,
+            contextBoost: Double = DEFAULT_CONTEXT_BOOST,
+            contextFloor: Double = DEFAULT_CONTEXT_FLOOR,
         ): PipelineVersion {
+            validateContextSettings(contextWindow, contextBoost, contextFloor)
             return db {
-                require(definition.pipelineId == pipeline.id) {
-                    "Definition pipeline ${definition.pipelineId} does not match pipeline ${pipeline.id}."
-                }
+                check(pipeline.linkedToDb) { "Classification pipeline has not been persisted." }
                 check(findDraft(pipeline.id) == null) {
                     "Pipeline ${pipeline.id} already has a draft version."
                 }
-                val text = definition.toJsonString()
-                val digest = digestOf(text)
                 val number = (latest(pipeline.id)?.number ?: 0) + 1
                 create(
                     PipelineVersion(
                         pipelineId = pipeline.id,
                         number = number,
                         status = PipelineVersionStatus.DRAFT,
-                        digest = digest,
-                        definition = text,
+                        contextWindow = contextWindow,
+                        contextBoost = contextBoost,
+                        contextFloor = contextFloor,
                     ),
                 )
             }
         }
 
         /**
-         * Replaces the definition of a draft [version] with [definition].
+         * Creates a new draft version for [source]'s pipeline by copying [source]'s context settings, stages, and
+         * listed stage data types.
+         *
+         * @throws IllegalStateException if [source] does not exist or its pipeline already has a draft version.
+         */
+        fun createDraftFrom(source: PipelineVersion): PipelineVersion {
+            return db {
+                val storedSource = requireStored(source)
+                check(findDraft(storedSource.pipelineId) == null) {
+                    "Pipeline ${storedSource.pipelineId} already has a draft version."
+                }
+                val number = (latest(storedSource.pipelineId)?.number ?: 0) + 1
+                val draft = create(
+                    PipelineVersion(
+                        pipelineId = storedSource.pipelineId,
+                        number = number,
+                        status = PipelineVersionStatus.DRAFT,
+                        contextWindow = storedSource.contextWindow,
+                        contextBoost = storedSource.contextBoost,
+                        contextFloor = storedSource.contextFloor,
+                    ),
+                )
+                for (stage in PipelineStage.findByVersion(storedSource.id)) {
+                    val dataTypeIds = PipelineStage.dataTypeIds(stage.id)
+                    val copy = PipelineStage(
+                        pipelineVersionId = draft.id,
+                        position = stage.position,
+                        name = stage.name,
+                        scoreThreshold = stage.scoreThreshold,
+                        kind = stage.kind,
+                        model = stage.model,
+                    )
+                    PipelineStage.define(copy, dataTypeIds)
+                }
+                draft
+            }
+        }
+
+        /**
+         * Updates the context settings of a draft [version].
          *
          * @throws IllegalStateException if [version] no longer exists or is not a draft.
-         * @throws IllegalArgumentException if [definition] belongs to a different pipeline.
+         * @throws IllegalArgumentException if any context setting is out of range.
          */
-        fun saveDraft(version: PipelineVersion, definition: PipelineDefinition): PipelineVersion {
+        fun updateDraft(version: PipelineVersion): PipelineVersion {
+            validateContextSettings(version.contextWindow, version.contextBoost, version.contextFloor)
             return db {
                 val stored = requireStored(version)
                 check(stored.status == PipelineVersionStatus.DRAFT) {
                     "Only a draft pipeline version can be modified; " +
                         "version ${stored.id} is ${stored.status.displayName}."
                 }
-                require(definition.pipelineId == stored.pipelineId) {
-                    "Definition pipeline ${definition.pipelineId} does not match version pipeline ${stored.pipelineId}."
-                }
-                val text = definition.toJsonString()
-                stored.definition = text
-                stored.digest = digestOf(text)
+                stored.contextWindow = version.contextWindow
+                stored.contextBoost = version.contextBoost
+                stored.contextFloor = version.contextFloor
                 update(stored)
             }
         }
 
         /**
-         * Replaces the definition of a draft [version] by freezing [pipeline]'s current stages.
-         *
-         * @throws IllegalStateException if [version] no longer exists or is not a draft.
-         * @throws IllegalArgumentException if [pipeline] does not match [version] or cannot be frozen.
-         */
-        fun saveDraft(version: PipelineVersion, pipeline: ClassificationPipeline): PipelineVersion {
-            return db {
-                val stored = requireStored(version)
-                check(stored.status == PipelineVersionStatus.DRAFT) {
-                    "Only a draft pipeline version can be modified; " +
-                        "version ${stored.id} is ${stored.status.displayName}."
-                }
-                require(pipeline.id == stored.pipelineId) {
-                    "Pipeline ${pipeline.id} does not match version pipeline ${stored.pipelineId}."
-                }
-                saveDraft(stored, PipelineDefinition.of(pipeline))
-            }
-        }
-
-        /**
-         * Deletes a draft [version]. Published and archived versions cannot be discarded.
+         * Deletes a draft [version] along with its stages. Published and archived versions cannot be discarded.
          *
          * @throws IllegalStateException if [version] no longer exists or is not a draft.
          */
@@ -213,15 +282,20 @@ class PipelineVersion(
                     "Only a draft pipeline version can be discarded; " +
                         "version ${stored.id} is ${stored.status.displayName}."
                 }
+                for (stage in PipelineStage.findByVersion(stored.id)) {
+                    PipelineStageDataTypes.deleteWhere { aId eq stage.id }
+                }
                 delete(stored)
             }
         }
 
         /**
-         * Publishes a draft [version], archiving any previously published version of its pipeline.
+         * Freezes a draft [version]'s context settings and stages into its stored [definition] and [digest],
+         * validates every stage, archives any previously published version of its pipeline, and promotes [version]
+         * to [PipelineVersionStatus.PUBLISHED].
          *
-         * @throws IllegalStateException if [version] no longer exists, is not a draft, or fails its digest check.
-         * @throws IllegalArgumentException if a recognizer in the draft is not usable.
+         * @throws IllegalStateException if [version] no longer exists or is not a draft.
+         * @throws IllegalArgumentException if a stage cannot be frozen or a recognizer in it is not usable.
          */
         fun publish(version: PipelineVersion, clock: Clock = Clock.systemUTC()): PipelineVersion {
             return db {
@@ -230,63 +304,18 @@ class PipelineVersion(
                     "Only a draft pipeline version can be published; " +
                         "version ${stored.id} is ${stored.status.displayName}."
                 }
-                CompiledPipeline(stored.read())
+                val definition = PipelineDefinition.of(stored)
+                CompiledPipeline(definition)
+                val text = definition.toJsonString()
+                val digest = digestOf(text)
                 val now = clock.instant()
                 archiveCurrentPublished(stored.pipelineId, now)
+                stored.definition = text
+                stored.digest = digest
                 stored.status = PipelineVersionStatus.PUBLISHED
                 stored.publishedAt = now
                 stored.archivedAt = null
                 update(stored)
-            }
-        }
-
-        /**
-         * Freezes [pipeline] as it is now and publishes it. When a draft exists for [pipeline], its definition is
-         * refreshed and promoted to published. Otherwise returns the current published version unchanged when
-         * nothing differs from it, or archives the current published version and creates a new published version.
-         *
-         * @throws IllegalArgumentException if the pipeline cannot be frozen or a recognizer in it is not usable.
-         */
-        fun publish(pipeline: ClassificationPipeline, clock: Clock = Clock.systemUTC()): PipelineVersion {
-            return db {
-                val definition = PipelineDefinition.of(pipeline)
-                CompiledPipeline(definition)
-                val text = definition.toJsonString()
-                val digest = digestOf(text)
-                val draft = findDraft(pipeline.id)
-                if (draft != null) {
-                    val now = clock.instant()
-                    archiveCurrentPublished(pipeline.id, now)
-                    draft.definition = text
-                    draft.digest = digest
-                    draft.status = PipelineVersionStatus.PUBLISHED
-                    draft.publishedAt = now
-                    draft.archivedAt = null
-                    update(draft)
-                } else {
-                    val currentPublished = findPublished(pipeline.id)
-                    if (currentPublished != null && currentPublished.digest == digest) {
-                        currentPublished
-                    } else {
-                        val now = clock.instant()
-                        if (currentPublished != null) {
-                            currentPublished.status = PipelineVersionStatus.ARCHIVED
-                            currentPublished.archivedAt = now
-                            update(currentPublished)
-                        }
-                        val number = (latest(pipeline.id)?.number ?: 0) + 1
-                        create(
-                            PipelineVersion(
-                                pipelineId = pipeline.id,
-                                number = number,
-                                status = PipelineVersionStatus.PUBLISHED,
-                                digest = digest,
-                                definition = text,
-                                publishedAt = now,
-                            ),
-                        )
-                    }
-                }
             }
         }
 
@@ -307,6 +336,12 @@ class PipelineVersion(
                 stored.archivedAt = clock.instant()
                 update(stored)
             }
+        }
+
+        private fun validateContextSettings(contextWindow: Int, contextBoost: Double, contextFloor: Double) {
+            require(contextWindow >= 0) { "Context window must be 0 or greater." }
+            require(contextBoost in 0.0..1.0) { "Context boost must be between 0 and 1." }
+            require(contextFloor in 0.0..1.0) { "Context floor must be between 0 and 1." }
         }
 
         private fun requireStored(version: PipelineVersion): PipelineVersion {

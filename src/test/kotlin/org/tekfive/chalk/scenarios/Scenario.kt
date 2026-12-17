@@ -288,11 +288,12 @@ abstract class Scenario {
 
         val version = db.transaction {
             val created = ClassificationPipeline.create(ClassificationPipeline(name, null))
+            val draft = PipelineVersion.createDraft(created)
             for ((index, stage) in stages.withIndex()) {
-                val row = PipelineStage(created.id, index + 1, stage.name, stage.threshold, stage.kind, stage.model)
+                val row = PipelineStage(draft.id, index + 1, stage.name, stage.threshold, stage.kind, stage.model)
                 PipelineStage.define(row, typeIds[index])
             }
-            PipelineVersion.publish(created, clock)
+            PipelineVersion.publish(draft, clock)
         }
         if (stages.none { it.model != null }) {
             return PipelineClassifier(version, clock)

@@ -96,17 +96,21 @@ class PipelineDefinition(
 ) : ToJsonObject {
     companion object : FromJsonObject<PipelineDefinition> {
         /**
-         * Reads the pipeline's current stages, the templates of their data types, and the models they ask.
+         * Reads [version]'s stages, context settings, the templates of their data types, and the models they ask.
          *
+         * @throws IllegalStateException if [version]'s parent pipeline does not exist.
          * @throws IllegalArgumentException if a stage lists a data type it has no way to find: one with no
          * template, or for a model stage one the model does not know. Also if a markings stage finds no
          * label made from a template.
          * @throws ModelUnavailable if a model stage is frozen and the worker's manifest cannot be read.
          */
-        fun of(pipeline: ClassificationPipeline): PipelineDefinition {
+        fun of(version: PipelineVersion): PipelineDefinition {
             return db {
+                val pipeline = checkNotNull(ClassificationPipeline.findById(version.pipelineId)) {
+                    "Classification pipeline ${version.pipelineId} does not exist."
+                }
                 val stages = mutableListOf<StageDefinition>()
-                for (stage in PipelineStage.findByPipeline(pipeline.id)) {
+                for (stage in PipelineStage.findByVersion(version.id)) {
                     stages += when (stage.kind) {
                         StageKind.RECOGNIZERS ->
                             StageDefinition(stage.name, stage.scoreThreshold, stageDataTypes(stage))
@@ -127,11 +131,11 @@ class PipelineDefinition(
                     }
                 }
                 PipelineDefinition(
-                    pipelineId = pipeline.id,
+                    pipelineId = version.pipelineId,
                     name = pipeline.name,
-                    contextWindow = pipeline.contextWindow,
-                    contextBoost = pipeline.contextBoost,
-                    contextFloor = pipeline.contextFloor,
+                    contextWindow = version.contextWindow,
+                    contextBoost = version.contextBoost,
+                    contextFloor = version.contextFloor,
                     stages = stages,
                 )
             }

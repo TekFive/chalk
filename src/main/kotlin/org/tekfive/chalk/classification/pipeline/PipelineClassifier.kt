@@ -57,7 +57,7 @@ class PipelineClassifier internal constructor(
         clock: Clock = Clock.systemUTC(),
         models: ModelProvider? = null,
         cache: FindingsCache? = null,
-    ) : this(validatedDefinition(version), version.digest, clock, models, cache)
+    ) : this(validatedDefinition(version), validatedDigest(version), clock, models, cache)
 
     override fun classify(values: Map<String, String>): ClassifiedData {
         return inspect(values).classified
@@ -207,6 +207,12 @@ class PipelineClassifier internal constructor(
                 "A draft pipeline version cannot be used for classification until it is published."
             }
             return version.read()
+        }
+
+        private fun validatedDigest(version: PipelineVersion): String {
+            return checkNotNull(version.digest) {
+                "Pipeline version ${version.id} has no digest."
+            }
         }
 
         private val maxSpansPerFinding = Ack.int(
