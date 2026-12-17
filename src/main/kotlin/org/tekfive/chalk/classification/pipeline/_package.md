@@ -14,7 +14,8 @@ package, or asks a language model through the `model` package.
 | Pipeline | A named, ordered list of stages. | Intake |
 | Stage | One way of looking for some data types, and the score a match must reach. | Identifiers at 0.5 |
 | Stage kind | How a stage looks: with recognizers, by asking a model, or for markings. | Model |
-| Version | A pipeline as it was when published. It never changes. | Version 3 of Intake |
+| Version | A snapshot of a pipeline in draft, published, or archived status. Once published it never changes. | Version 3 of Intake |
+| Version status | Where a version sits in its lifecycle: `DRAFT`, `PUBLISHED`, or `ARCHIVED`. | Published |
 | Digest | The SHA-256 of a version's stored definition. It names the version in a classification's source. | |
 | Part | One piece of content with its path, its kind, and for a document its page. | The header of page 3 |
 | Examination | One run over content that arrives a few parts at a time. | A 900-page document read page by page |
@@ -32,7 +33,7 @@ package, or asks a language model through the `model` package.
 | `PipelineStage`, `PipelineStageDataTypes` (PipelineStage.kt) | A stage, its kind, its model, and the data types it lists. |
 | `StageKind` (StageKind.kt) | The two kinds of stage. |
 | `PipelineDefinition`, `StageDefinition`, `StageDataType`, `StageLabel`, `StageModel`, `StageModelLabel` (PipelineDefinition.kt) | The frozen form of a pipeline that a version stores. |
-| `PipelineVersion` (PipelineVersion.kt) | A published version, `publish`, and lookup by digest. |
+| `PipelineVersion` (PipelineVersion.kt), `PipelineVersionStatus` (PipelineVersionStatus.kt) | Version lifecycle (`DRAFT`, `PUBLISHED`, `ARCHIVED`), draft management, publishing, archiving, and lookup by digest. |
 | `PipelineClassifier` (PipelineClassifier.kt) | Runs the stages of a version over content. Implements `DataClassifier`. |
 | `ContentPart` (ContentPart.kt) | One piece of content to examine. |
 | `Examination` (Examination.kt) | Takes parts a few at a time and keeps what was found in them. |
@@ -57,7 +58,7 @@ package, or asks a language model through the `model` package.
 | `classification_pipelines` | ClassificationPipeline.kt | One row per pipeline. Names are unique without regard to case. |
 | `classification_pipeline_stages` | PipelineStage.kt | One row per stage. Positions are unique within a pipeline. A stage names a model exactly when its kind is model. |
 | `classification_pipeline_stage_data_types` | PipelineStage.kt | The data types a stage lists. No rows means every data type the stage can look for. |
-| `classification_pipeline_versions` | PipelineVersion.kt | One row per published version: its number, digest, and definition as text. |
+| `classification_pipeline_versions` | PipelineVersion.kt | One row per version: its number, status, digest, definition as text, and published/archived timestamps. At most one draft and one published version per pipeline. |
 | `classification_cached_findings` | StoredFindingsCache.kt | One row per part whose findings are kept: a keyed digest of its content, the version's digest, the sealed findings, and when it was examined. |
 
 ## Architecture
@@ -86,31 +87,58 @@ package, or asks a language model through the `model` package.
 Recognizers cannot be edited in the database. An expression that takes very long on some input is a way to stop
 the system, so expressions are written and reviewed as code.
 
-### Publishing
+### Version lifecycle and publishing
 
-A pipeline's rows can be edited at any time. Classification never reads them. It reads a version.
+A pipeline's rows can be edited at any time. Classification never reads them. It reads a published or archived
+version.
+
+```mermaid
+stateDiagram-v2
+    [*] --> DRAFT: createDraft
+    DRAFT --> DRAFT: saveDraft
+    DRAFT --> [*]: discardDraft
+    DRAFT --> PUBLISHED: publish(version) or publish(pipeline)
+    [*] --> PUBLISHED: publish(pipeline)
+    PUBLISHED --> ARCHIVED: archive(version) or new version published
+```
 
 ```mermaid
 flowchart LR
-    A[Pipeline and stage rows] --> C[publish]
+    A[Pipeline and stage rows] --> C[createDraft or publish]
     B[Templates and models in code] --> C
     G[Model manifest digest] --> C
-    C --> D[Version: definition text and digest]
+    C --> D[Version: status, definition text, and digest]
     D --> E[PipelineClassifier]
     E --> F[Classified data naming the digest]
 ```
 
-- `PipelineVersion.publish` copies the stages, their data types, and those data types' recognizers into one JSON
-  text, and stores it with its SHA-256 digest.
-- For a model stage it copies the model's key, its threshold, and the labels of the data types that are installed.
-  It also records the digest of the worker's manifest, which names each model's exact revision.
+- **Three statuses (`PipelineVersionStatus`).** Each version is `DRAFT`, `PUBLISHED`, or `ARCHIVED`. The database
+  enforces at most one `DRAFT` and at most one `PUBLISHED` version per pipeline, and enforces the timestamp rules:
+  a draft has neither `publishedAt` nor `archivedAt`, a published version has `publishedAt` only, and an archived
+  version has both.
+- **Drafts.** `createDraft` freezes a pipeline (or stores a supplied `PipelineDefinition`) as a `DRAFT` with the
+  next version number. `saveDraft` replaces a draft's definition and digest, and `discardDraft` deletes it.
+  `PipelineClassifier` refuses drafts, and `findByDigest` never returns them.
+- **Publishing.** `publish(version)` validates and promotes an existing draft to `PUBLISHED`, archiving any
+  previously published version. `publish(pipeline)` copies the stages, their data types, and those data types'
+  recognizers into one JSON text with its SHA-256 digest: if a draft exists for the pipeline, it refreshes and
+  promotes that draft; otherwise it returns the current published version unchanged when nothing differs, or
+  archives the current published version and creates a new `PUBLISHED` version.
+- **Archiving.** `archive(version)` moves a `PUBLISHED` version to `ARCHIVED` and records `archivedAt`. Published
+  and archived versions are immutable and cannot be modified or discarded. Both can be run by `PipelineClassifier`
+  (published for active classification, archived for historical reproducibility) and looked up by `findByDigest`.
+- **Queries.** `findByPipeline` lists all versions newest first, `findDraft` and `findPublished` return the single
+  version in those states, `latest` returns the highest-numbered version across all statuses, and `findByDigest`
+  returns the earliest published or archived version matching a digest.
+- For a model stage, freezing copies the model's key, its threshold, and the labels of the data types that are
+  installed, and records the digest of the worker's manifest, which names each model's exact revision.
 - A version therefore classifies the same way after the pipeline is edited, and after a later release changes a
   template's recognizers. Publishing again picks up both kinds of change.
-- Publishing with nothing changed returns the latest version and creates nothing.
 - Publishing fails when a stage lists a data type it cannot find (one without a template, or for a model stage one
   the model does not know), when a model stage has nothing installed to look for, or when an expression does not
   compile.
-- `PipelineVersion.read` checks the text against the digest and refuses a row that was changed after publishing.
+- `PipelineVersion.read` checks the text against the digest and refuses a row that was changed outside version
+  management.
 - A pipeline that has versions cannot be deleted, because audit entries name those versions.
 
 ### How a value is classified

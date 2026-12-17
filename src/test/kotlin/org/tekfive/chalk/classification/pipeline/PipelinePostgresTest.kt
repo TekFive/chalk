@@ -10,6 +10,9 @@ import org.tekfive.chalk.classification.ClassificationSource
 import org.tekfive.chalk.classification.DataLabel
 import org.tekfive.chalk.classification.DataLabelTemplate
 import org.tekfive.chalk.classification.recognizer.ContentKind
+import org.tekfive.chalk.classification.recognizer.Recognizer
+import org.tekfive.chalk.classification.recognizer.RecognizerKind
+import org.tekfive.chalk.classification.recognizer.ScoredPattern
 import org.tekfive.chalk.classification.DataType
 import org.tekfive.chalk.classification.DataTypeTemplate
 import org.tekfive.chalk.classification.NormalizationRule
@@ -18,6 +21,7 @@ import org.tekfive.chalk.classification.model.ModelWorkerFiles
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -27,6 +31,7 @@ import java.sql.DriverManager
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneOffset
 import java.util.UUID
 
 @EnabledIfEnvironmentVariable(named = "CHALK_TEST_JDBC_URL", matches = ".+")
@@ -351,5 +356,448 @@ class PipelinePostgresTest {
             }
         }
         assertEquals(0, handle.transaction { PipelineStage.findByPipeline(pipeline.id).size })
+    }
+
+    @Test
+    fun `draft versions can be created, edited, discarded, and never classify or resolve by digest`() {
+        val (pipeline, other) = handle.transaction {
+            DataTypeTemplate.install(DataTypeTemplate.entries, admin)
+            val first = pipelineWithStage(0.5)
+            val second = ClassificationPipeline.create(ClassificationPipeline("Other", null))
+            PipelineStage.define(PipelineStage(second.id, 1, "OtherStage", 0.5))
+            Pair(first, second)
+        }
+
+        val draft = handle.transaction { PipelineVersion.createDraft(pipeline) }
+
+        assertEquals(1, draft.number)
+        assertEquals(PipelineVersionStatus.DRAFT, draft.status)
+        assertNull(draft.publishedAt)
+        assertNull(draft.archivedAt)
+        assertEquals(draft.id, handle.transaction { PipelineVersion.findDraft(pipeline.id) }?.id)
+        assertNull(handle.transaction { PipelineVersion.findPublished(pipeline.id) })
+        assertEquals(draft.id, handle.transaction { PipelineVersion.latest(pipeline.id) }?.id)
+        assertEquals(listOf(draft.id), handle.transaction { PipelineVersion.findByPipeline(pipeline.id).map { it.id } })
+        assertNull(handle.transaction { PipelineVersion.findByDigest(draft.digest) })
+
+        assertThrows(IllegalStateException::class.java) { PipelineClassifier(draft) }
+        assertThrows(IllegalStateException::class.java) { handle.transaction { PipelineVersion.createDraft(pipeline) } }
+        assertThrows(IllegalArgumentException::class.java) {
+            handle.transaction { PipelineVersion.createDraft(other, draft.read()) }
+        }
+
+        handle.transaction {
+            val stage = PipelineStage.findByPipeline(pipeline.id).single()
+            stage.scoreThreshold = 0.85
+            PipelineStage.update(stage)
+        }
+        val savedFromPipeline = handle.transaction { PipelineVersion.saveDraft(draft, pipeline) }
+
+        assertEquals(draft.id, savedFromPipeline.id)
+        assertEquals(1, savedFromPipeline.number)
+        assertEquals(PipelineVersionStatus.DRAFT, savedFromPipeline.status)
+        assertNull(savedFromPipeline.publishedAt)
+        assertNull(savedFromPipeline.archivedAt)
+        assertNotEquals(draft.digest, savedFromPipeline.digest)
+        assertEquals(0.85, savedFromPipeline.read().stages.single().scoreThreshold)
+
+        val customDefinition = PipelineDefinition(
+            pipelineId = pipeline.id,
+            name = pipeline.name,
+            contextWindow = 3,
+            contextBoost = 0.2,
+            contextFloor = 0.3,
+            stages = savedFromPipeline.read().stages,
+        )
+        val savedFromDefinition = handle.transaction { PipelineVersion.saveDraft(savedFromPipeline, customDefinition) }
+
+        assertEquals(3, savedFromDefinition.read().contextWindow)
+        assertNotEquals(savedFromPipeline.digest, savedFromDefinition.digest)
+        assertThrows(IllegalArgumentException::class.java) {
+            handle.transaction { PipelineVersion.saveDraft(savedFromDefinition, other) }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            val wrongDefinition = PipelineDefinition(other.id, other.name, 5, 0.35, 0.4, emptyList())
+            handle.transaction { PipelineVersion.saveDraft(savedFromDefinition, wrongDefinition) }
+        }
+
+        handle.transaction { PipelineVersion.discardDraft(savedFromDefinition) }
+
+        assertNull(handle.transaction { PipelineVersion.findById(draft.id) })
+        assertNull(handle.transaction { PipelineVersion.findDraft(pipeline.id) })
+        assertEquals(
+            emptyList<UUID>(),
+            handle.transaction { PipelineVersion.findByPipeline(pipeline.id).map { it.id } },
+        )
+
+        val recreated = handle.transaction { PipelineVersion.createDraft(pipeline) }
+        assertEquals(1, recreated.number)
+        assertEquals(PipelineVersionStatus.DRAFT, recreated.status)
+    }
+
+    @Test
+    fun `publishing a draft promotes it, archives the prior published version, and validates recognizers`() {
+        val t1 = Instant.parse("2026-04-01T10:00:00Z")
+        val t2 = Instant.parse("2026-04-02T10:00:00Z")
+        val values = mapOf("contact" to "pat.example@clinic.example")
+
+        val (pipeline, v1) = handle.transaction {
+            DataTypeTemplate.install(DataTypeTemplate.entries, admin)
+            val created = pipelineWithStage(0.5)
+            Pair(created, PipelineVersion.publish(created, Clock.fixed(t1, ZoneOffset.UTC)))
+        }
+
+        assertEquals(1, v1.number)
+        assertEquals(PipelineVersionStatus.PUBLISHED, v1.status)
+        assertEquals(t1, v1.publishedAt)
+        assertNull(v1.archivedAt)
+
+        handle.transaction {
+            val stage = PipelineStage.findByPipeline(pipeline.id).single()
+            stage.scoreThreshold = 0.9
+            PipelineStage.update(stage)
+        }
+        val draftV2 = handle.transaction { PipelineVersion.createDraft(pipeline) }
+        assertEquals(2, draftV2.number)
+        assertEquals(PipelineVersionStatus.DRAFT, draftV2.status)
+        assertEquals(v1.id, handle.transaction { PipelineVersion.findPublished(pipeline.id) }?.id)
+        assertEquals(draftV2.id, handle.transaction { PipelineVersion.findDraft(pipeline.id) }?.id)
+        assertEquals(draftV2.id, handle.transaction { PipelineVersion.latest(pipeline.id) }?.id)
+
+        val publishedV2 = handle.transaction { PipelineVersion.publish(draftV2, Clock.fixed(t2, ZoneOffset.UTC)) }
+        val reloadedV1 = handle.transaction { PipelineVersion.findById(v1.id) }
+            ?: error("Version 1 is missing")
+
+        assertEquals(draftV2.id, publishedV2.id)
+        assertEquals(2, publishedV2.number)
+        assertEquals(PipelineVersionStatus.PUBLISHED, publishedV2.status)
+        assertEquals(t2, publishedV2.publishedAt)
+        assertNull(publishedV2.archivedAt)
+
+        assertEquals(PipelineVersionStatus.ARCHIVED, reloadedV1.status)
+        assertEquals(t1, reloadedV1.publishedAt)
+        assertEquals(t2, reloadedV1.archivedAt)
+
+        assertEquals(publishedV2.id, handle.transaction { PipelineVersion.findPublished(pipeline.id) }?.id)
+        assertNull(handle.transaction { PipelineVersion.findDraft(pipeline.id) })
+        assertEquals(
+            listOf(publishedV2.id, reloadedV1.id),
+            handle.transaction { PipelineVersion.findByPipeline(pipeline.id).map { it.id } },
+        )
+
+        assertEquals(setOf("contact"), PipelineClassifier(reloadedV1).classify(values).paths)
+        assertEquals(emptySet<String>(), PipelineClassifier(publishedV2).classify(values).paths)
+        assertEquals(reloadedV1.id, handle.transaction { PipelineVersion.findByDigest(reloadedV1.digest) }?.id)
+        assertEquals(publishedV2.id, handle.transaction { PipelineVersion.findByDigest(publishedV2.digest) }?.id)
+
+        val brokenRecognizer = Recognizer(
+            name = "Broken",
+            kind = RecognizerKind.PATTERN,
+            patterns = listOf(ScoredPattern("Bad", "[unclosed", 0.9)),
+        )
+        val badDefinition = PipelineDefinition(
+            pipelineId = pipeline.id,
+            name = pipeline.name,
+            contextWindow = 5,
+            contextBoost = 0.35,
+            contextFloor = 0.4,
+            stages = listOf(
+                StageDefinition(
+                    name = "BadStage",
+                    scoreThreshold = 0.5,
+                    dataTypes = listOf(
+                        StageDataType(UUID.randomUUID(), "BROKEN", emptyList(), listOf(brokenRecognizer)),
+                    ),
+                ),
+            ),
+        )
+        val badDraft = handle.transaction { PipelineVersion.createDraft(pipeline, badDefinition) }
+        assertThrows(IllegalArgumentException::class.java) {
+            handle.transaction { PipelineVersion.publish(badDraft) }
+        }
+        assertEquals(PipelineVersionStatus.DRAFT, handle.transaction { PipelineVersion.findById(badDraft.id) }?.status)
+        assertEquals(publishedV2.id, handle.transaction { PipelineVersion.findPublished(pipeline.id) }?.id)
+    }
+
+    @Test
+    fun `publish pipeline refreshes and promotes an existing draft and stays idempotent without a draft`() {
+        val t1 = Instant.parse("2026-04-01T10:00:00Z")
+        val t2 = Instant.parse("2026-04-02T10:00:00Z")
+        val t3 = Instant.parse("2026-04-03T10:00:00Z")
+
+        val (pipeline, v1) = handle.transaction {
+            DataTypeTemplate.install(DataTypeTemplate.entries, admin)
+            val created = pipelineWithStage(0.5)
+            Pair(created, PipelineVersion.publish(created, Clock.fixed(t1, ZoneOffset.UTC)))
+        }
+
+        val unchanged = handle.transaction { PipelineVersion.publish(pipeline, Clock.fixed(t2, ZoneOffset.UTC)) }
+        assertEquals(v1.id, unchanged.id)
+        assertEquals(t1, unchanged.publishedAt)
+        assertEquals(PipelineVersionStatus.PUBLISHED, unchanged.status)
+
+        val draftV2 = handle.transaction { PipelineVersion.createDraft(pipeline) }
+        handle.transaction {
+            val stage = PipelineStage.findByPipeline(pipeline.id).single()
+            stage.scoreThreshold = 0.75
+            PipelineStage.update(stage)
+        }
+
+        val promoted = handle.transaction { PipelineVersion.publish(pipeline, Clock.fixed(t3, ZoneOffset.UTC)) }
+        val archivedV1 = handle.transaction { PipelineVersion.findById(v1.id) }
+            ?: error("Version 1 is missing")
+
+        assertEquals(draftV2.id, promoted.id)
+        assertEquals(2, promoted.number)
+        assertEquals(PipelineVersionStatus.PUBLISHED, promoted.status)
+        assertEquals(t3, promoted.publishedAt)
+        assertNull(promoted.archivedAt)
+        assertEquals(0.75, promoted.read().stages.single().scoreThreshold)
+        assertEquals(PipelineVersionStatus.ARCHIVED, archivedV1.status)
+        assertEquals(t3, archivedV1.archivedAt)
+        assertNull(handle.transaction { PipelineVersion.findDraft(pipeline.id) })
+    }
+
+    @Test
+    fun `archiving a published version keeps it runnable and publishing again creates a new version`() {
+        val t1 = Instant.parse("2026-04-01T10:00:00Z")
+        val t2 = Instant.parse("2026-04-02T10:00:00Z")
+        val t3 = Instant.parse("2026-04-03T10:00:00Z")
+        val values = mapOf("contact" to "pat.example@clinic.example")
+
+        val (pipeline, v1) = handle.transaction {
+            DataTypeTemplate.install(DataTypeTemplate.entries, admin)
+            val created = pipelineWithStage(0.5)
+            Pair(created, PipelineVersion.publish(created, Clock.fixed(t1, ZoneOffset.UTC)))
+        }
+
+        val archivedV1 = handle.transaction { PipelineVersion.archive(v1, Clock.fixed(t2, ZoneOffset.UTC)) }
+        assertEquals(PipelineVersionStatus.ARCHIVED, archivedV1.status)
+        assertEquals(t1, archivedV1.publishedAt)
+        assertEquals(t2, archivedV1.archivedAt)
+        assertNull(handle.transaction { PipelineVersion.findPublished(pipeline.id) })
+        assertEquals(setOf("contact"), PipelineClassifier(archivedV1).classify(values).paths)
+        assertEquals(archivedV1.id, handle.transaction { PipelineVersion.findByDigest(archivedV1.digest) }?.id)
+
+        val v2 = handle.transaction { PipelineVersion.publish(pipeline, Clock.fixed(t3, ZoneOffset.UTC)) }
+        assertEquals(2, v2.number)
+        assertEquals(PipelineVersionStatus.PUBLISHED, v2.status)
+        assertEquals(t3, v2.publishedAt)
+        assertNull(v2.archivedAt)
+        assertEquals(archivedV1.digest, v2.digest)
+
+        val draftV3 = handle.transaction { PipelineVersion.createDraft(pipeline) }
+        assertEquals(archivedV1.digest, draftV3.digest)
+        assertEquals(archivedV1.id, handle.transaction { PipelineVersion.findByDigest(archivedV1.digest) }?.id)
+    }
+
+    @Test
+    fun `immutability guards reject invalid transitions and edits on published or archived versions`() {
+        val t1 = Instant.parse("2026-04-01T10:00:00Z")
+        val t2 = Instant.parse("2026-04-02T10:00:00Z")
+
+        val (pipeline, v1) = handle.transaction {
+            DataTypeTemplate.install(DataTypeTemplate.entries, admin)
+            val created = pipelineWithStage(0.5)
+            Pair(created, PipelineVersion.publish(created, Clock.fixed(t1, ZoneOffset.UTC)))
+        }
+        val draft = handle.transaction { PipelineVersion.createDraft(pipeline) }
+        val definition = draft.read()
+
+        assertThrows(IllegalStateException::class.java) { handle.transaction { PipelineVersion.archive(draft) } }
+
+        assertThrows(IllegalStateException::class.java) {
+            handle.transaction { PipelineVersion.saveDraft(v1, definition) }
+        }
+        assertThrows(IllegalStateException::class.java) {
+            handle.transaction { PipelineVersion.saveDraft(v1, pipeline) }
+        }
+        assertThrows(IllegalStateException::class.java) { handle.transaction { PipelineVersion.discardDraft(v1) } }
+        assertThrows(IllegalStateException::class.java) { handle.transaction { PipelineVersion.publish(v1) } }
+
+        val publishedDraft = handle.transaction { PipelineVersion.publish(draft, Clock.fixed(t2, ZoneOffset.UTC)) }
+        val archivedV1 = handle.transaction { PipelineVersion.findById(v1.id) }
+            ?: error("Version 1 is missing")
+
+        // Stale draft reference is now published, so draft operations must fail.
+        assertThrows(IllegalStateException::class.java) {
+            handle.transaction { PipelineVersion.saveDraft(draft, definition) }
+        }
+        assertThrows(IllegalStateException::class.java) { handle.transaction { PipelineVersion.discardDraft(draft) } }
+        assertThrows(IllegalStateException::class.java) { handle.transaction { PipelineVersion.publish(draft) } }
+
+        assertThrows(IllegalStateException::class.java) {
+            handle.transaction { PipelineVersion.saveDraft(archivedV1, definition) }
+        }
+        assertThrows(IllegalStateException::class.java) {
+            handle.transaction { PipelineVersion.saveDraft(archivedV1, pipeline) }
+        }
+        assertThrows(IllegalStateException::class.java) {
+            handle.transaction { PipelineVersion.discardDraft(archivedV1) }
+        }
+        assertThrows(IllegalStateException::class.java) { handle.transaction { PipelineVersion.publish(archivedV1) } }
+        assertThrows(IllegalStateException::class.java) { handle.transaction { PipelineVersion.archive(archivedV1) } }
+
+        assertEquals(PipelineVersionStatus.PUBLISHED, publishedDraft.status)
+        assertEquals(PipelineVersionStatus.ARCHIVED, archivedV1.status)
+    }
+
+    @Test
+    fun `database enforces single draft, single published, and status timestamp constraints`() {
+        val now = Instant.parse("2026-04-01T10:00:00Z")
+        val (pipelineA, pipelineB, sample) = handle.transaction {
+            DataTypeTemplate.install(DataTypeTemplate.entries, admin)
+            val a = pipelineWithStage(0.5)
+            val b = ClassificationPipeline.create(ClassificationPipeline("Second", null))
+            PipelineStage.define(PipelineStage(b.id, 1, "Identifiers", 0.5))
+            val published = PipelineVersion.publish(a, Clock.fixed(now, ZoneOffset.UTC))
+            Triple(a, b, published)
+        }
+
+        val draftA = handle.transaction { PipelineVersion.createDraft(pipelineA) }
+        val draftB = handle.transaction { PipelineVersion.createDraft(pipelineB) }
+        assertEquals(PipelineVersionStatus.DRAFT, draftA.status)
+        assertEquals(PipelineVersionStatus.DRAFT, draftB.status)
+
+        // Direct inserts bypass Kotlin guards so PostgreSQL indexes and check constraints are exercised directly.
+        assertThrows(Exception::class.java) {
+            handle.transaction {
+                PipelineVersion.create(
+                    PipelineVersion(pipelineA.id, 99, PipelineVersionStatus.DRAFT, sample.digest, sample.definition),
+                )
+            }
+        }
+        assertThrows(Exception::class.java) {
+            handle.transaction {
+                PipelineVersion.create(
+                    PipelineVersion(
+                        pipelineA.id,
+                        98,
+                        PipelineVersionStatus.PUBLISHED,
+                        sample.digest,
+                        sample.definition,
+                        publishedAt = now,
+                    ),
+                )
+            }
+        }
+        // Multiple archived rows for the same pipeline are permitted.
+        handle.transaction {
+            PipelineVersion.create(
+                PipelineVersion(
+                    pipelineA.id,
+                    90,
+                    PipelineVersionStatus.ARCHIVED,
+                    sample.digest,
+                    sample.definition,
+                    publishedAt = now,
+                    archivedAt = now,
+                ),
+            )
+            PipelineVersion.create(
+                PipelineVersion(
+                    pipelineA.id,
+                    91,
+                    PipelineVersionStatus.ARCHIVED,
+                    sample.digest,
+                    sample.definition,
+                    publishedAt = now,
+                    archivedAt = now,
+                ),
+            )
+        }
+
+        // Status/timestamp check constraints on a fresh pipeline with no draft or published rows.
+        val pipelineC = handle.transaction {
+            ClassificationPipeline.create(ClassificationPipeline("Third", null))
+        }
+        assertThrows(Exception::class.java) {
+            handle.transaction {
+                PipelineVersion.create(
+                    PipelineVersion(
+                        pipelineC.id,
+                        10,
+                        PipelineVersionStatus.DRAFT,
+                        sample.digest,
+                        sample.definition,
+                        publishedAt = now,
+                    ),
+                )
+            }
+        }
+        assertThrows(Exception::class.java) {
+            handle.transaction {
+                PipelineVersion.create(
+                    PipelineVersion(
+                        pipelineC.id,
+                        11,
+                        PipelineVersionStatus.DRAFT,
+                        sample.digest,
+                        sample.definition,
+                        archivedAt = now,
+                    ),
+                )
+            }
+        }
+        assertThrows(Exception::class.java) {
+            handle.transaction {
+                PipelineVersion.create(
+                    PipelineVersion(
+                        pipelineC.id,
+                        12,
+                        PipelineVersionStatus.PUBLISHED,
+                        sample.digest,
+                        sample.definition,
+                        publishedAt = null,
+                    ),
+                )
+            }
+        }
+        assertThrows(Exception::class.java) {
+            handle.transaction {
+                PipelineVersion.create(
+                    PipelineVersion(
+                        pipelineC.id,
+                        13,
+                        PipelineVersionStatus.PUBLISHED,
+                        sample.digest,
+                        sample.definition,
+                        publishedAt = now,
+                        archivedAt = now,
+                    ),
+                )
+            }
+        }
+        assertThrows(Exception::class.java) {
+            handle.transaction {
+                PipelineVersion.create(
+                    PipelineVersion(
+                        pipelineC.id,
+                        14,
+                        PipelineVersionStatus.ARCHIVED,
+                        sample.digest,
+                        sample.definition,
+                        publishedAt = now,
+                        archivedAt = null,
+                    ),
+                )
+            }
+        }
+        assertThrows(Exception::class.java) {
+            handle.transaction {
+                PipelineVersion.create(
+                    PipelineVersion(
+                        pipelineC.id,
+                        15,
+                        PipelineVersionStatus.ARCHIVED,
+                        sample.digest,
+                        sample.definition,
+                        publishedAt = null,
+                        archivedAt = now,
+                    ),
+                )
+            }
+        }
+        assertEquals(0, handle.transaction { PipelineVersion.findByPipeline(pipelineC.id).size })
     }
 }

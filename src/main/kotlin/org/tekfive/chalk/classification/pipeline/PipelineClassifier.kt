@@ -13,8 +13,9 @@ import org.tekfive.ack.Ack
 import java.time.Clock
 
 /**
- * Classifies content with one published pipeline version. It runs each stage over the content in turn and states
- * a data type when a match's score reaches the stage's threshold. In a model stage the score is the model's.
+ * Classifies content with one published or archived pipeline version. It runs each stage over the content in turn
+ * and states a data type when a match's score reaches the stage's threshold. In a model stage the score is the
+ * model's.
  *
  * Content is given as values by path, as parts that each say what kind of content they are, or a few parts at a
  * time through [begin].
@@ -23,8 +24,8 @@ import java.time.Clock
  * that gives no answer leaves the result marked incomplete, and the inspection's coverage says which parts were
  * affected. An instance can be shared between threads.
  *
- * @throws IllegalStateException if the version was changed after it was published, or [models] runs a different
- * set of models than the version was published with.
+ * @throws IllegalStateException if the version is a [PipelineVersionStatus.DRAFT], was changed after it was
+ * published, or [models] runs a different set of models than the version was published with.
  * @throws IllegalArgumentException if the version has a model stage and no [models] is given.
  *
  * With a [cache], a part whose content was examined before under this version takes its findings from the cache.
@@ -56,7 +57,7 @@ class PipelineClassifier internal constructor(
         clock: Clock = Clock.systemUTC(),
         models: ModelProvider? = null,
         cache: FindingsCache? = null,
-    ) : this(version.read(), version.digest, clock, models, cache)
+    ) : this(validatedDefinition(version), version.digest, clock, models, cache)
 
     override fun classify(values: Map<String, String>): ClassifiedData {
         return inspect(values).classified
@@ -200,6 +201,13 @@ class PipelineClassifier internal constructor(
         private val log = LoggerFactory.getLogger(PipelineClassifier::class.java)
 
         private const val MAX_SCORE = 1.0
+
+        private fun validatedDefinition(version: PipelineVersion): PipelineDefinition {
+            check(version.status != PipelineVersionStatus.DRAFT) {
+                "A draft pipeline version cannot be used for classification until it is published."
+            }
+            return version.read()
+        }
 
         private val maxSpansPerFinding = Ack.int(
             "CLASSIFICATION_MAX_SPANS_PER_FINDING",
